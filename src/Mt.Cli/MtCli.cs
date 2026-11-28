@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ked.Presentation.Core;
 using Mt.Authoring;
+using Mt.Authoring.Delivery;
 using Mt.Authoring.Editing;
 using Mt.Authoring.Model;
 using Mt.Authoring.Preview;
@@ -30,6 +31,8 @@ public static partial class MtCli
           mt validate <문서> [--rig <덤프>]                    문제 목록(모션·클립·이모지). 막는 문제가 있으면 종료 코드 1
           mt export   <문서> <motions.json> [--rig <덤프>]     motions.json 내보내기(검증을 지나야 나간다)
           mt emojis   <문서> <emojis.json> [--rig <덤프>]      emojis.json(emojis/2) 내보내기 — 구간마다 따로 선 클립, 런타임 로더로 다시 읽어 본다
+          mt target   <문서> [--motions <파일>] [--emojis <파일>]  게임이 읽는 파일의 자리를 정한다(<문서 이름>.game.json에 상대 경로로). 값 없이 부르면 지금의 자리
+          mt deliver  <문서> [--force true] [--rig <덤프>]     정한 게임 파일을 다시 쓴다 — 화면의 저장이 하는 일과 같다. 바깥에서 바뀐 파일은 --force true여야 덮는다
           mt pose     <문서> --motion <이름> --time <초> [--object <id>] [--mode relative|absolute] [--rig <덤프>]
           mt pose     <문서> --clip <이름> --time <초> [--rig <덤프>]
           mt pose     <문서> --emoji <이름> --time <초> [--off <초>] [--view life|timeline] [--facing right|left] [--side default|flip] [--rig <덤프>]
@@ -96,6 +99,8 @@ public static partial class MtCli
                 "validate" => Validate(options, stdout),
                 "export" => Export(options, stdout),
                 "emojis" => Emojis(options, stdout),
+                "target" => Target(options, stdout),
+                "deliver" => Deliver(options, stdout),
                 "pose" => Pose(options, stdout),
                 "bake" => Bake(options, stdout),
                 "new" => New(options, stdout),
@@ -230,6 +235,58 @@ public static partial class MtCli
             ["motions"] = new JsonArray(MotionExport.ToClips(document).Select(c => (JsonNode)c.Name).ToArray()),
         });
         return 0;
+    }
+
+    private static int Target(Options options, TextWriter stdout)
+    {
+        string path = options.Positional(0, "문서 경로");
+        GameTargets targets = GameTargets.Load(path) ?? new GameTargets(null, null);
+
+        if (options.Value("motions") is { } motions)
+        {
+            targets = targets with { Motions = GameTargets.RelativeToDocument(path, motions), DeliveredMotions = null };
+        }
+
+        if (options.Value("emojis") is { } emojis)
+        {
+            targets = targets with { Emojis = GameTargets.RelativeToDocument(path, emojis), DeliveredEmojis = null };
+        }
+
+        if (options.Value("motions") is not null || options.Value("emojis") is not null)
+        {
+            targets.Save(path);
+        }
+
+        Write(stdout, new JsonObject
+        {
+            ["ok"] = true,
+            ["file"] = GameTargets.PathFor(path),
+            ["motions"] = targets.Motions,
+            ["emojis"] = targets.Emojis,
+        });
+        return 0;
+    }
+
+    private static int Deliver(Options options, TextWriter stdout)
+    {
+        string path = options.Positional(0, "문서 경로");
+        MotionDocument document = Load(options, out RigSchemaFile rig);
+        bool force = string.Equals(options.Value("force"), "true", StringComparison.OrdinalIgnoreCase);
+
+        IReadOnlyList<DeliveryResult> results = GameDelivery.Deliver(path, document, rig, force);
+
+        Write(stdout, new JsonObject
+        {
+            ["ok"] = results.All(r => r.Ok),
+            ["results"] = new JsonArray(results.Select(r => (JsonNode)new JsonObject
+            {
+                ["kind"] = r.Kind,
+                ["path"] = r.Path,
+                ["state"] = r.State.ToString().ToLowerInvariant(),
+                ["message"] = r.Message,
+            }).ToArray()),
+        });
+        return results.All(r => r.Ok) ? 0 : 1;
     }
 
     private static int Emojis(Options options, TextWriter stdout)

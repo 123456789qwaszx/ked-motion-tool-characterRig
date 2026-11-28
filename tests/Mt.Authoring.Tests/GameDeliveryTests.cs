@@ -1,0 +1,141 @@
+using System.Text.Json.Nodes;
+using Mt.Authoring.Delivery;
+using Mt.Cli;
+
+namespace Mt.Authoring.Tests;
+
+/// <summary>
+/// 저작본을 저장하면 게임 파일을 다시 쓴다(<c>mt target</c> · <c>mt deliver</c> — 화면의 저장과 같은 함수).
+/// 실제 세트(<c>library/</c>)의 사본으로 본다.
+/// </summary>
+public sealed class GameDeliveryTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "ked-motion-tool-tests", $"deliver-{Guid.NewGuid():N}");
+    private readonly string _document;
+
+    public GameDeliveryTests()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "work"));
+        Directory.CreateDirectory(Path.Combine(_directory, "game"));
+        _document = Path.Combine(_directory, "work", "cards.motion-authoring.json");
+        File.Copy(Path.Combine(RepoRoot(), "library", "cards.motion-authoring.json"), _document);
+    }
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    private static (int Code, JsonNode Json) Run(params string[] args)
+    {
+        var stdout = new StringWriter();
+        int code = MtCli.Run(args, stdout, new StringWriter());
+        return (code, JsonNode.Parse(stdout.ToString())!);
+    }
+
+    private string Game(string name) => Path.Combine(_directory, "game", name);
+
+    private static string StateOf(JsonNode json, string kind)
+        => json["results"]!.AsArray().Single(r => r!["kind"]!.GetValue<string>() == kind)!["state"]!.GetValue<string>();
+
+    [Fact]
+    public void 자리를_정하지_않은_저작본은_아무것도_쓰지_않는다()
+    {
+        (int code, JsonNode json) = Run("deliver", _document);
+
+        Assert.Equal(0, code);
+        Assert.Empty(json["results"]!.AsArray());
+        Assert.False(File.Exists(GameTargets.PathFor(_document)));
+    }
+
+    [Fact]
+    public void 자리는_저작본_기준_상대_경로로_적힌다()
+    {
+        (int code, JsonNode json) = Run("target", _document, "--motions", Game("gestures.motions.json"), "--emojis", Game("emojis.json"));
+
+        Assert.Equal(0, code);
+        Assert.Equal("../game/gestures.motions.json", json["motions"]!.GetValue<string>());
+        Assert.Equal("../game/emojis.json", json["emojis"]!.GetValue<string>());
+        Assert.Equal(Path.Combine(_directory, "work", "cards.game.json"), GameTargets.PathFor(_document));
+
+        GameTargets read = GameTargets.Load(_document)!;
+        Assert.Equal("../game/gestures.motions.json", read.Motions);
+        Assert.Null(read.DeliveredMotions);
+    }
+
+    [Fact]
+    public void 내는_내용은_내보내기와_같고_다시_부르면_그대로다()
+    {
+        Run("target", _document, "--motions", Game("gestures.motions.json"), "--emojis", Game("emojis.json"));
+
+        (int code, JsonNode first) = Run("deliver", _document);
+        Assert.Equal(0, code);
+        Assert.Equal("written", StateOf(first, "motions"));
+        Assert.Equal("written", StateOf(first, "emojis"));
+
+        Run("export", _document, Game("expected.motions.json"));
+        Run("emojis", _document, Game("expected.emojis.json"));
+        Assert.Equal(File.ReadAllText(Game("expected.motions.json")), File.ReadAllText(Game("gestures.motions.json")));
+        Assert.Equal(File.ReadAllText(Game("expected.emojis.json")), File.ReadAllText(Game("emojis.json")));
+
+        (_, JsonNode second) = Run("deliver", _document);
+        Assert.Equal("unchanged", StateOf(second, "motions"));
+        Assert.Equal("unchanged", StateOf(second, "emojis"));
+    }
+
+    [Fact]
+    public void 저작본을_고치면_게임_파일이_따라_바뀐다()
+    {
+        Run("target", _document, "--motions", Game("gestures.motions.json"));
+        Run("deliver", _document);
+        string before = File.ReadAllText(Game("gestures.motions.json"));
+
+        Run("key", _document, "--motion", "g02_nod", "--node", "CharacterPortrait_Track_Move", "--kind", "position", "--axis", "y", "--time", "0.26666668", "--value", "-60");
+        (int code, JsonNode json) = Run("deliver", _document);
+
+        Assert.Equal(0, code);
+        Assert.Equal("written", StateOf(json, "motions"));
+        Assert.NotEqual(before, File.ReadAllText(Game("gestures.motions.json")));
+    }
+
+    [Fact]
+    public void 바깥에서_바뀐_게임_파일은_덮지_않고_force면_덮는다()
+    {
+        Run("target", _document, "--motions", Game("gestures.motions.json"));
+        File.WriteAllText(Game("gestures.motions.json"), "{ \"schema\": \"motions/2\", \"motions\": [] }");
+
+        (int code, JsonNode refused) = Run("deliver", _document);
+        Assert.Equal(1, code);
+        Assert.Equal("refused", StateOf(refused, "motions"));
+        Assert.Contains("\"motions\": []", File.ReadAllText(Game("gestures.motions.json")));
+
+        (int forced, JsonNode written) = Run("deliver", _document, "--force", "true");
+        Assert.Equal(0, forced);
+        Assert.Equal("written", StateOf(written, "motions"));
+
+        // 줄 끝 문자만 바뀐 것(git의 체크아웃)은 바깥에서 바뀐 것이 아니다.
+        string path = Game("gestures.motions.json");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("\n", "\r\n"));
+        (_, JsonNode same) = Run("deliver", _document);
+        Assert.Equal("unchanged", StateOf(same, "motions"));
+    }
+
+    [Fact]
+    public void 게임_폴더가_없으면_막힌다()
+    {
+        Run("target", _document, "--motions", Path.Combine(_directory, "nowhere", "gestures.motions.json"));
+
+        (int code, JsonNode json) = Run("deliver", _document);
+        Assert.Equal(1, code);
+        Assert.Equal("blocked", StateOf(json, "motions"));
+    }
+
+    private static string RepoRoot()
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+
+        while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, "library")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("저장소의 library 폴더를 찾지 못했다");
+    }
+}

@@ -22,7 +22,7 @@ dotnet run --project src/Mt.App/Mt.App.csproj
 | **이모지** — 인물의 머리 곁에 뜨는 그림(느낌표 · 별 · 땀) | 이모지 모드 | `emojis.json` |
 | **연출 클립** — 모션 여럿을 겹쳐 보고 구워서 모션 하나로 | 캐릭터 모션 모드의 타임라인 | (구운 모션이 `motions.json`으로) |
 
-저장하는 파일은 **저작본**(`*.motion-authoring.json`) 하나다. `motions.json` · `emojis.json`은 거기서 내보낸 것이고 게임이 읽는다.
+저장하는 파일은 **저작본**(`*.motion-authoring.json`) 하나다. **저작본 곁에 `<이름>.game.json`이 있으면 저장할 때 거기 적힌 게임 파일(`motions.json` · `emojis.json`)도 함께 다시 쓴다** — 고친 것이 저장 한 번으로 게임에 닿는다(아래 상태 줄에 "게임에 썼다"가 뜬다. 막는 문제가 있으면 게임 파일은 옛것 그대로 두고 알린다. 자리는 `mt target`으로 정한다 — `docs/AUTHORING-FILES.md` 2절). `motions.json` · `emojis.json`은 거기서 내보낸 것이고 게임이 읽는다.
 
 조작은 마야를 따른다. 단축키 전체는 툴 안의 **F1**과 [16절](#16-단축키).
 

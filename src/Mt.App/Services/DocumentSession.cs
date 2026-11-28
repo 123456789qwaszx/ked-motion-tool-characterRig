@@ -1,4 +1,5 @@
 using Mt.Authoring;
+using Mt.Authoring.Delivery;
 using Mt.Authoring.Editing;
 using Mt.Authoring.Model;
 using Mt.Authoring.Rig;
@@ -382,6 +383,34 @@ public sealed class DocumentSession
         _savedRevision = Editor.Revision;
         UnknownKeys = Array.Empty<string>();
         SetStatus($"저장했다: {path}");
+        DeliverToGame(path);
+    }
+
+    /// <summary>마지막 저장이 게임 파일에 한 일 — 자리를 정하지 않은 저작본이면 비어 있다.</summary>
+    public IReadOnlyList<DeliveryResult> LastDelivery { get; private set; } = Array.Empty<DeliveryResult>();
+
+    /// <summary>
+    /// 저장한 저작본을 게임이 읽는 파일로 낸다(저작본 곁의 <c>.game.json</c>이 정한 자리 — <see cref="GameDelivery"/>).
+    /// 고친 것이 저장 한 번으로 게임에 닿는다. 문제가 있어 내지 못했거나 바깥에서 바뀐 파일이라 덮지 않았으면 상태 줄에 남긴다 —
+    /// 저작본의 저장은 그와 상관없이 끝난 것이다.
+    /// </summary>
+    private void DeliverToGame(string path)
+    {
+        try
+        {
+            LastDelivery = GameDelivery.Deliver(path, Editor.Document, Rig ?? BuiltinTuning.RigSchemas);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            LastDelivery = Array.Empty<DeliveryResult>();
+            SetStatus($"저장했다: {path} — 게임 파일은 쓰지 못했다: {e.Message}");
+            return;
+        }
+
+        if (LastDelivery.Count > 0)
+        {
+            SetStatus($"저장했다: {path} — {GameDelivery.Describe(LastDelivery)}");
+        }
     }
 
     /// <summary>리그 덤프를 싣고 문서에 경로(문서 기준 상대)와 해시를 적는다.</summary>
