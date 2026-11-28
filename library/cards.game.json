@@ -1,7 +1,9 @@
 {
   "format": "ked-motion-game/1",
   "motions": "../../ked-vn-workspace/runtime/Assets/Dialogue/Story/gestures.motions.json",
+  "emojis": "../../ked-vn-workspace/runtime/Assets/Workspace/Dialogue/ch05_emojis.json",
   "delivered": {
-    "motions": "b32c8bb91c08236d8d7d11ddbf893485c3c2a65b9c1a849cba699383d9ff022f"
+    "motions": "b32c8bb91c08236d8d7d11ddbf893485c3c2a65b9c1a849cba699383d9ff022f",
+    "emojis": "6ade918d569b3b06ac3819d258f223e77b9ed97c54ff0d89b02b5b6b82487f57"
   }
 }

@@ -28,7 +28,8 @@ python library/fetch-art.py D:\어딘가\ked-originals
 **몸짓은 저장하면 게임에 바로 들어간다**(2026-11-28). `cards.game.json`이 게임 파일의 자리를 적어 둔다 — 지금은 몸짓 17개가
 `../../ked-vn-workspace/runtime/Assets/Dialogue/Story/gestures.motions.json`(작업공간의 스토리 씬이 읽는 파일)로 간다. 툴에서 저장하거나
 `./mt deliver library/cards.motion-authoring.json`을 부르면 그 파일이 다시 쓰이고, 유니티로 돌아가면 바뀐 몸짓이 돈다. 몸짓의 정본은 이 저작본이다
-(작업공간의 `catalog/clips.json`은 잰 기록이고, `from-catalog.py`로 다시 지으면 여기서 고친 것이 사라진다). 감정 아이콘은 아직 아래의 길이다.
+(작업공간의 `catalog/clips.json`은 잰 기록이고, `from-catalog.py`로 다시 지으면 여기서 고친 것이 사라진다). 감정 아이콘 22개도 같은 길로 `../../ked-vn-workspace/runtime/Assets/Workspace/Dialogue/ch05_emojis.json`(모든 씬이 읽는 이모지 파일)에 들어간다 —
+이모지의 정본도 이 저작본이다(대본의 이름은 여기의 것 — `talk`). 아래의 `export/`는 시험이 견주는 산출물로 남는다.
 
 툴에서 열어 고치고 저장한 뒤 `export/`에 **다시 내보내고 함께 커밋한다** — 한 줄이다.
 
