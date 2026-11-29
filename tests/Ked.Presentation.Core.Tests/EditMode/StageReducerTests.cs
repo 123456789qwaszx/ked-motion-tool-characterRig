@@ -573,7 +573,7 @@ namespace Ked.Presentation.Tests
         [Test]
         public void cast는_배역_앵커를_입힌다()
         {
-            // 런타임 파서가 cast를 SetAnchor까지 팬아웃한다(StageCommandParser.CharRigSetup.EnqueueCastCharacterSpec).
+            // 런타임 파서가 cast를 SetAnchor까지 팬아웃한다(YarnCommandBridge.CharRigSetup.EnqueueCastCharacterSpec).
             // 인물은 이 앵커로 선다.
             StageState state = Fold(Cmd("slot", "c1"), Cmd("cast", "c1", "tyrant"));
 
@@ -986,6 +986,51 @@ namespace Ked.Presentation.Tests
             StageState bad = StageReducer.Apply(state, Cmd("motion", "c1", "tilt", "offset"), tuning);
             Assert.That(bad.Unhandled.Count, Is.EqualTo(1));
             StringAssert.Contains("mode", bad.Unhandled[0].Reason);
+        }
+
+        [Test]
+        public void motion의_세기와_flip은_종점에_들고_길이는_들지_않는다()
+        {
+            MotionClip walk = new()
+            {
+                Name = "walk", Rig = "character", Duration = 0.5f, End = MotionEnd.Commit,
+                Channels = new[] { MotionChannelOf("CharSlot_Track", MotionChannelKind.Position, 0.5f, x: (0f, 80f)) },
+            };
+
+            StageReducerTuning tuning = TuningWithMotions(walk);
+            StageState root = Fold(tuning, Cmd("slot", "c1"), Cmd("place", "c1", "0u", "0u", "0fr"));
+
+            float X(params string[] tail)
+            {
+                string[] args = new string[2 + tail.Length];
+                args[0] = "c1";
+                args[1] = "walk";
+                tail.CopyTo(args, 2);
+
+                StageState after = StageReducer.Apply(root, Cmd("motion", args), tuning);
+                Assert.That(after.Unhandled, Is.Empty, string.Join(" ", tail));
+                return after.Nodes.GetState("c1/CharSlot_Track").AnchoredPosition.X;
+            }
+
+            Assert.That(X(), Is.EqualTo(80f).Within(Eps));
+            Assert.That(X("2"), Is.EqualTo(80f).Within(Eps), "길이 배율은 종점에 관여하지 않는다");
+            Assert.That(X("1", "0.5"), Is.EqualTo(40f).Within(Eps));
+            Assert.That(X("flip"), Is.EqualTo(-80f).Within(Eps));
+            Assert.That(X("relative", "flip", "1.5", "0.5"), Is.EqualTo(-40f).Within(Eps));
+            Assert.That(X("1", "5"), Is.EqualTo(160f).Within(Eps), "범위 밖의 세기는 재생과 같이 2로 잘라 접는다");
+
+            // 읽지 못하는 것 · absolute에 세기나 flip — 접지 않는다.
+            foreach (string[] bad in new[] { new[] { "absolute", "flip" }, new[] { "absolute", "1", "0.5" }, new[] { "1", "x" }, new[] { "1", "1", "flip" } })
+            {
+                string[] args = new string[2 + bad.Length];
+                args[0] = "c1";
+                args[1] = "walk";
+                bad.CopyTo(args, 2);
+
+                StageState after = StageReducer.Apply(root, Cmd("motion", args), tuning);
+                Assert.That(after.Unhandled.Count, Is.EqualTo(1), string.Join(" ", bad));
+                Assert.That(after.Nodes.GetState("c1/CharSlot_Track").AnchoredPosition.X, Is.EqualTo(0f).Within(Eps));
+            }
         }
 
         [Test]

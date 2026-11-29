@@ -6,12 +6,12 @@
 
 | 항목 | 값 |
 |---|---|
-| 원본 | `ked-presentation-runtime` `dev` @ `ddee266e` — 이동의 축(슬롯의 `Move_X` · `Move_Y`, 20노드 → 22노드 · `move_by` · `slide_in` · `slide_out`을 걷음)까지. **전체 동기화**다 — 아래 검증의 `diff -r`가 0줄 |
-| 반입일 | 2026-11-23 (`docs/PLAN-move-axes.md` S2). 앞의 전체 동기화는 2026-11-22 `b56a2ebc`(리그의 계층 — `docs/PLAN-rig-layers.md` S3) |
+| 원본 | `ked-presentation-runtime` `dev` @ `da4e591d` — 명세 표 · 줄 읽기를 런타임에서 걷은 판(2026-11-29 — 그 둘은 ked-story-tools `src/St.Spec`의 것이 됐다. 이 툴은 쓰지 않았다). 그 사이의 `motion`의 길이 배율 · 세기 배율 · `flip`(`27228323` — `Motion/MotionPlay.cs`, `MotionMath`에 겹쳐 적은 함수 넷)도 함께 들어왔다. **전체 동기화**다. 그 앞 `ddee266e`(이동의 축) |
+| 반입일 | 2026-11-29. 앞의 전체 동기화는 2026-11-23 `ddee266e`(`docs/PLAN-move-axes.md` S2) · 2026-11-22 `b56a2ebc`(리그의 계층 — `docs/PLAN-rig-layers.md` S3) |
 | 뜬 방법 | 작업 트리가 아니라 **커밋**에서 — `git archive ddee266e Assets/Ked.Presentation/Core Assets/Ked.Presentation/Tests/EditMode ExportedTuning`. 저쪽 커밋의 파일은 LF다(작업 트리는 CRLF) |
-| 범위 | `Ease/`·`Emoji/`·`Motion/`·`Primitives/`·`Read/`·`Reduce/`·`Spec/`·`State/`·`Tokens/`·`Transforms/`·`Tuning/` 소스와 `Documentation~/`. `Read/`(줄 읽기) · `Spec/`(커맨드 명세 표)는 이 툴이 쓰지 않지만 코어의 일부라 함께 둔다(추출기가 명세 표를 부른다) |
+| 범위 | `Ease/`·`Emoji/`·`Motion/`·`Primitives/`·`Reduce/`·`State/`·`Tokens/`·`Transforms/`·`Tuning/` 소스와 `Documentation~/`(`Read/` · `Spec/`은 2026-11-29부터 저쪽에 없다 — 아래 문장의 그 둘 이야기는 지난 것이다). `Read/`(줄 읽기) · `Spec/`(커맨드 명세 표)는 이 툴이 쓰지 않지만 코어의 일부라 함께 둔다(추출기가 명세 표를 부른다) |
 | 제외 | `Tests/`·`*.meta`·`*.asmdef` |
-| 테스트 | 순수 테스트 30개 파일을 **그대로**(이름공간도 저쪽 것) `tests/Ked.Presentation.Core.Tests/EditMode/`로. `EmojiPlaybackTests.cs`만 다르다 — 저쪽 파일은 유니티를 쓰므로, 유니티를 쓰지 않는 절(형식의 규칙 · 그 프레임의 모습 · 재생의 단계 · 좌우의 둘 · fps 30)만 떼어 둔 이쪽 판을 지킨다(`0faca847` 뒤로 저쪽에서 바뀐 것은 유니티 절의 노드 이름 한 줄뿐이다). `StageCommandSpecTableParserTests`는 들이지 않는다 — using 없이 런타임의 `StageCommandParser` · `ScreenCoverPresetDBSO`를 쓰고 파서 표의 원문(`Stage/Grammar/`)을 읽는다. `YarnLineReaderTests`의 하나(예제 대본과 추출기의 대조)는 저쪽의 `Assets/Dialogue`가 없어 Ignore된다 |
+| 테스트 | 순수 테스트 28개 파일을(2026-11-29 — 명세 표 · 줄 읽기의 시험 셋이 빠지고 `MotionPlayTokenTests`가 들어왔다) **그대로**(이름공간도 저쪽 것) `tests/Ked.Presentation.Core.Tests/EditMode/`로. `EmojiPlaybackTests.cs`만 다르다 — 저쪽 파일은 유니티를 쓰므로, 유니티를 쓰지 않는 절(형식의 규칙 · 그 프레임의 모습 · 재생의 단계 · 좌우의 둘 · fps 30)만 떼어 둔 이쪽 판을 지킨다(`0faca847` 뒤로 저쪽에서 바뀐 것은 유니티 절의 노드 이름 한 줄뿐이다). `StageCommandSpecTableParserTests`는 들이지 않는다 — using 없이 런타임의 `StageCommandParser` · `ScreenCoverPresetDBSO`를 쓰고 파서 표의 원문(`Stage/Grammar/`)을 읽는다. `YarnLineReaderTests`의 하나(예제 대본과 추출기의 대조)는 저쪽의 `Assets/Dialogue`가 없어 Ignore된다 |
 | 덤프 | `Mt.Authoring/Defaults/ExportedTuning/`의 `rig-schemas.json` · `export-report.json` · `base-resolution.json` · `presets/depth.json` · `presets/focus-tuning.json`과 시험 픽스처 `tests/Mt.Authoring.Tests/Fixtures/rig-schemas.json`은 같은 커밋의 `ExportedTuning/`에서(익스포트 2026-11-23). 저쪽이 함께 내는 나머지(`command-specs.json` · `portrait-dimensions.json` …)는 들이지 않는다 — 이 툴은 대본 · 커맨드를 모른다. 픽스처의 `presets/depth.json` · `focus.json`은 손으로 줄인 것이다(커브의 값은 같다) |
 | 견본 | 시험 픽스처 `runtime-emojis.json`(이모지 견본 셋)과 `stage-parity/`(무대 등가 견본)는 **이쪽이 원본**이다 — 런타임이 사본을 받는다(`docs/MAINTENANCE.md` §4.7) |
 | 이쪽 살림 | `Ked.Presentation.Core.csproj`·`vendoring.md` (동기화 때 유지) |
