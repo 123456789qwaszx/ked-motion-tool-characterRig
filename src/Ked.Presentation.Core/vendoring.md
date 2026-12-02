@@ -6,17 +6,21 @@
 
 | 항목 | 값 |
 |---|---|
-| 원본 | `ked-presentation-runtime` `dev` @ `da4e591d` — 명세 표 · 줄 읽기를 런타임에서 걷은 판(2026-11-29 — 그 둘은 ked-story-tools `src/St.Spec`의 것이 됐다. 이 툴은 쓰지 않았다). 그 사이의 `motion`의 길이 배율 · 세기 배율 · `flip`(`27228323` — `Motion/MotionPlay.cs`, `MotionMath`에 겹쳐 적은 함수 넷)도 함께 들어왔다. **전체 동기화**다. 그 앞 `ddee266e`(이동의 축) |
-| 반입일 | 2026-11-29. 앞의 전체 동기화는 2026-11-23 `ddee266e`(`docs/PLAN-move-axes.md` S2) · 2026-11-22 `b56a2ebc`(리그의 계층 — `docs/PLAN-rig-layers.md` S3) |
+| 원본 | `ked-presentation-runtime` `feat/depth-rig-tool` @ `d9f05b89`(2026-12-02 — 슬롯의 깊이: 깊이의 데이터는 앵커의 목록, 옛 층 눈금 걷음. 아래 「2026-12-02 반입」. **전체 동기화**다). 그 앞 `da4e591d` — 명세 표 · 줄 읽기를 런타임에서 걷은 판(2026-11-29 — 그 둘은 ked-story-tools `src/St.Spec`의 것이 됐다. 이 툴은 쓰지 않았다). 그 사이의 `motion`의 길이 배율 · 세기 배율 · `flip`(`27228323` — `Motion/MotionPlay.cs`, `MotionMath`에 겹쳐 적은 함수 넷)도 함께 들어왔다. **전체 동기화**다. 그 앞 `ddee266e`(이동의 축) |
+| 반입일 | 2026-12-02. 그 앞 2026-11-29. 더 앞의 전체 동기화는 2026-11-23 `ddee266e`(`docs/PLAN-move-axes.md` S2) · 2026-11-22 `b56a2ebc`(리그의 계층 — `docs/PLAN-rig-layers.md` S3) |
 | 뜬 방법 | 작업 트리가 아니라 **커밋**에서 — `git archive ddee266e Assets/Ked.Presentation/Core Assets/Ked.Presentation/Tests/EditMode ExportedTuning`. 저쪽 커밋의 파일은 LF다(작업 트리는 CRLF) |
 | 범위 | `Ease/`·`Emoji/`·`Motion/`·`Primitives/`·`Reduce/`·`State/`·`Tokens/`·`Transforms/`·`Tuning/` 소스와 `Documentation~/`(`Read/` · `Spec/`은 2026-11-29부터 저쪽에 없다 — 아래 문장의 그 둘 이야기는 지난 것이다). `Read/`(줄 읽기) · `Spec/`(커맨드 명세 표)는 이 툴이 쓰지 않지만 코어의 일부라 함께 둔다(추출기가 명세 표를 부른다) |
 | 제외 | `Tests/`·`*.meta`·`*.asmdef` |
-| 테스트 | 순수 테스트 28개 파일을(2026-11-29 — 명세 표 · 줄 읽기의 시험 셋이 빠지고 `MotionPlayTokenTests`가 들어왔다) **그대로**(이름공간도 저쪽 것) `tests/Ked.Presentation.Core.Tests/EditMode/`로. `EmojiPlaybackTests.cs`만 다르다 — 저쪽 파일은 유니티를 쓰므로, 유니티를 쓰지 않는 절(형식의 규칙 · 그 프레임의 모습 · 재생의 단계 · 좌우의 둘 · fps 30)만 떼어 둔 이쪽 판을 지킨다(`0faca847` 뒤로 저쪽에서 바뀐 것은 유니티 절의 노드 이름 한 줄뿐이다). `StageCommandSpecTableParserTests`는 들이지 않는다 — using 없이 런타임의 `StageCommandParser` · `ScreenCoverPresetDBSO`를 쓰고 파서 표의 원문(`Stage/Grammar/`)을 읽는다. `YarnLineReaderTests`의 하나(예제 대본과 추출기의 대조)는 저쪽의 `Assets/Dialogue`가 없어 Ignore된다 |
-| 덤프 | `Mt.Authoring/Defaults/ExportedTuning/`의 `rig-schemas.json` · `export-report.json` · `base-resolution.json` · `presets/depth.json` · `presets/focus-tuning.json`과 시험 픽스처 `tests/Mt.Authoring.Tests/Fixtures/rig-schemas.json`은 같은 커밋의 `ExportedTuning/`에서(익스포트 2026-11-23). 저쪽이 함께 내는 나머지(`command-specs.json` · `portrait-dimensions.json` …)는 들이지 않는다 — 이 툴은 대본 · 커맨드를 모른다. 픽스처의 `presets/depth.json` · `focus.json`은 손으로 줄인 것이다(커브의 값은 같다) |
+| 테스트 | 순수 테스트 31개 파일을(2026-12-02 — `EpisodeScriptReaderTests`와 시험의 견본 곡선 `FiveLayerSamples`가 들어왔다. `DepthAnchorCurveTests` · `EaseFunctionsGoldenTests`는 유니티를 쓰고 `RollbackHistoryTests` · `RigDrawOrderTests`는 런타임의 형식을 써서 들이지 않는다. 2026-11-29 — 명세 표 · 줄 읽기의 시험 셋이 빠지고 `MotionPlayTokenTests`가 들어왔다) **그대로**(이름공간도 저쪽 것) `tests/Ked.Presentation.Core.Tests/EditMode/`로. `EmojiPlaybackTests.cs`만 다르다 — 저쪽 파일은 유니티를 쓰므로, 유니티를 쓰지 않는 절(형식의 규칙 · 그 프레임의 모습 · 재생의 단계 · 좌우의 둘 · fps 30)만 떼어 둔 이쪽 판을 지킨다(`0faca847` 뒤로 저쪽에서 바뀐 것은 유니티 절의 노드 이름 한 줄뿐이다). `StageCommandSpecTableParserTests`는 들이지 않는다 — using 없이 런타임의 `StageCommandParser` · `ScreenCoverPresetDBSO`를 쓰고 파서 표의 원문(`Stage/Grammar/`)을 읽는다. `YarnLineReaderTests`의 하나(예제 대본과 추출기의 대조)는 저쪽의 `Assets/Dialogue`가 없어 Ignore된다 |
+| 덤프 | `Mt.Authoring/Defaults/ExportedTuning/`의 `rig-schemas.json` · `export-report.json` · `base-resolution.json` · `presets/depth.json` · `presets/focus-tuning.json`과 시험 픽스처 `tests/Mt.Authoring.Tests/Fixtures/rig-schemas.json`은 같은 커밋의 `ExportedTuning/`에서(익스포트 2026-11-23). 저쪽이 함께 내는 나머지(`command-specs.json` · `portrait-dimensions.json` …)는 들이지 않는다 — 이 툴은 대본 · 커맨드를 모른다. 픽스처의 `presets/depth.json` · `focus.json`은 손으로 줄인 것이다(앵커의 값은 같다 — 소수 자리만 줄였다) |
 | 견본 | 시험 픽스처 `runtime-emojis.json`(이모지 견본 셋)과 `stage-parity/`(무대 등가 견본)는 **이쪽이 원본**이다 — 런타임이 사본을 받는다(`docs/MAINTENANCE.md` §4.7) |
 | 이쪽 살림 | `Ked.Presentation.Core.csproj`·`vendoring.md` (동기화 때 유지) |
 
-선반영은 없다. 앞선 부분 반입(이모지 11-11 · 30fps 11-18)은 11-22의 전체 동기화에 들어 있다.
+선반영은 없다.
+
+**2026-12-02 반입(`da4e591d` → `d9f05b89`)**: 런타임의 슬롯의 깊이(저쪽 `docs/PLAN_slot-depth.md`)와 그 사이의 일(DOTween 걷기 — `Ease/` 주석 · 에피소드 대본 읽기 `Script/` · 되감기)이 함께 들어왔다. 바뀐 파일 18 · 새 파일 4(`Ease/AnchorCurve.cs` · `Script/` 셋) · 걷힌 파일 1(`Tuning/StageLayerLabels.cs` — 층의 d 눈금). 소비자가 따라간 것은 하나다 — **`depth.json`이 앵커의 목록이 됐다**(`DepthTuningFileDto.MonoBehaviour`가 곧 `DepthLevelTuningDto { anchors }` — 프리셋 다섯과 `level` 커브가 걷혔다): `Mt.Authoring/Rig/DepthTuningFile.cs`가 앵커를 읽고, 내장 덤프(`Defaults/ExportedTuning/presets/depth.json`)와 시험 픽스처를 새 꼴로 바꿨다. 깊이의 값은 앵커 자리(0 · 10 · 14 · 16 · 20)에서 전과 같고, 사이와 20 너머는 `AnchorCurve`(단조 3차 · 끝 기울기 연장)가 잇는다 — 옛 커브와 조금 다를 수 있다. 구문은 저쪽에서 확인했다 — **전체 빌드 · 시험은 소유자 확인**.
+
+앞선 부분 반입(이모지 11-11 · 30fps 11-18)은 11-22의 전체 동기화에 들어 있다.
 
 **소비자가 아직 따라가지 않은 것.** 런타임은 2026-11-09에 초상을 원본 픽셀 크기로 그리게 바꿨다(`NodeTargets.SourcePixelsSizing` — 그림 크기와 배역 앵커의 배율이 든다).
 이 툴의 미리보기(`Mt.Authoring/Preview/PortraitLayout.cs`)는 높이 맞춤 그대로다 — 사본에는 그 식이 없어 소비자 쪽에 한 줄로 남아 있다. 따로 정할 일이다(`docs/PLAN-rig-layers.md` §6).

@@ -74,7 +74,7 @@ public class ControllersFileTests
     {
         DepthTuningFile depth = BuiltinTuning.Depth;
 
-        foreach (float level in new[] { 0f, 5f, 10f, 14f, 16f, 20f, 30f, 40f }) // 20 너머는 커브 할선 연장(슬라이더 끝 40)
+        foreach (float level in new[] { 0f, 5f, 10f, 14f, 16f, 20f, 30f, 40f }) // 20 너머는 끝 앵커의 기울기로 잇는다(슬라이더 끝 40)
         {
             Assert.True(depth.TryScaleOf(level, out float scale));
             Assert.True(depth.TryLevelOf(scale, out float back));
@@ -87,7 +87,7 @@ public class ControllersFileTests
         Assert.True(depth.TryScaleOf(DepthLevelLabels.Mid, out float mid));
         Assert.Equal(1.708f, mid, 2); // 게임 프리팹 Stage00 Mid의 DepthScale과 같다(PLAN-scene §7.7)
 
-        // 깊이 Y는 level 커브의 값 그대로다(런타임 size가 DepthOffset에 놓는 값) — 덤프의 yCurve는 0에서 120, 20에서 −1000인 직선이다.
+        // 깊이 Y는 level 커브의 값 그대로다(런타임 size가 DepthOffset에 놓는 값) — 덤프의 앵커는 Y가 0에서 120, 20에서 −1000인 직선 위에 있다.
         Assert.True(depth.TryDepthOf(DepthLevelLabels.Mid, out float midY, out float midScale));
         Assert.Equal(-664f, midY, 1);
         Assert.Equal(mid, midScale, 4);

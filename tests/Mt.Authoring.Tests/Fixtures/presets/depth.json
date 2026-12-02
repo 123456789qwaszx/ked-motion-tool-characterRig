@@ -1,13 +1,11 @@
 {
   "MonoBehaviour": {
-    "level": {
-      "yCurve": { "m_Curve": [
-        { "time": 0.0, "value": 120.0, "inSlope": 0.0, "outSlope": -56.0 },
-        { "time": 20.0, "value": -1000.0, "inSlope": -56.0, "outSlope": 0.0 } ] },
-      "scaleCurve": { "m_Curve": [
-        { "time": 0.0, "value": 0.86, "inSlope": 0.0, "outSlope": 0.052 },
-        { "time": 10.0, "value": 1.38, "inSlope": 0.052, "outSlope": 0.082 },
-        { "time": 20.0, "value": 2.2, "inSlope": 0.082, "outSlope": 0.0 } ] }
-    }
+    "anchors": [
+      { "depth": 0.0, "scale": 0.86, "y": 120.0 },
+      { "depth": 10.0, "scale": 1.38, "y": -440.0 },
+      { "depth": 14.0, "scale": 1.708, "y": -664.0 },
+      { "depth": 16.0, "scale": 1.872, "y": -776.0 },
+      { "depth": 20.0, "scale": 2.2, "y": -1000.0 }
+    ]
   }
 }

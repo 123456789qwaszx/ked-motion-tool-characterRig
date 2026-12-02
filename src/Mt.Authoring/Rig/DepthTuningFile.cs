@@ -4,8 +4,8 @@ using Ked.Presentation.Core;
 namespace Mt.Authoring.Rig;
 
 /// <summary>
-/// <c>presets/depth.json</c>(ExportedTuning) — 깊이의 유일한 진실인 level 커브. 레이어 라벨(far…close)은
-/// 코어 <see cref="DepthLevelLabels"/>가 커브 위 눈금으로 바꾼다. 덤프 옆 <c>presets/depth.json</c> 또는 <c>depth.json</c>에서 찾는다.
+/// <c>presets/depth.json</c>(ExportedTuning) — 깊이의 유일한 진실인 앵커의 목록((깊이 · 배율 · Y) — 사이는 코어 <see cref="AnchorCurve"/>가 잇는다).
+/// 레이어 라벨(far…close)은 코어 <see cref="DepthLevelLabels"/>가 그 곡선 위 눈금으로 바꾼다. 덤프 옆 <c>presets/depth.json</c> 또는 <c>depth.json</c>에서 찾는다.
 /// </summary>
 public sealed class DepthTuningFile
 {
@@ -36,11 +36,11 @@ public sealed class DepthTuningFile
     {
         ArgumentNullException.ThrowIfNull(json);
         DepthTuningFileDto dto = JsonSerializer.Deserialize<DepthTuningFileDto>(json, Options) ?? throw new JsonException("빈 depth.json이다.");
-        DepthLevelTuningDto? level = dto.MonoBehaviour?.level;
+        DepthLevelTuningDto? level = dto.MonoBehaviour;
 
         if (level is null || !level.TryResolve(DepthLevelLabels.Mid, out _, out _))
         {
-            throw new JsonException("depth.json에 level 커브(yCurve·scaleCurve)가 없다.");
+            throw new JsonException("depth.json에 깊이의 앵커(anchors)가 없다.");
         }
 
         return new DepthTuningFile(level);
@@ -67,12 +67,12 @@ public sealed class DepthTuningFile
         return null;
     }
 
-    /// <summary>깊이 컨트롤러 슬라이더의 범위 — 0(far) … 40. close(20) 너머는 커브의 할선 연장(코어 EvaluateUnclamped, 런타임과 같다). 소유자(2026-10-28): 더 큰 값까지.</summary>
+    /// <summary>깊이 컨트롤러 슬라이더의 범위 — 0(far) … 40. close(20) 너머는 끝 앵커의 기울기로 잇는다(코어 AnchorCurve, 런타임과 같다). 소유자(2026-10-28): 더 큰 값까지.</summary>
     public const float MinLevel = DepthLevelLabels.Far;
 
     public const float MaxLevel = 2f * DepthLevelLabels.Close;
 
-    /// <summary>level → DepthScale(커브, 런타임과 같은 하한). 커브가 없으면 false.</summary>
+    /// <summary>level → DepthScale(앵커의 곡선, 런타임과 같은 하한). 앵커가 없으면 false.</summary>
     public bool TryScaleOf(float level, out float depthScale) => Level.TryResolve(level, out _, out depthScale);
 
     /// <summary>
