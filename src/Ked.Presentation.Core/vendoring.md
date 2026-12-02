@@ -6,7 +6,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 원본 | `ked-presentation-runtime` `feat/depth-rig-tool` @ `8c89b42c`(2026-12-03 — 덮는 화면: 닫으면 그 화면의 슬롯을 걷는다 `StageState.RemoveSlot` · `insert_open` · `insert_close`. 바뀐 파일 4 · 시험 사본 `StageReducerTests`. 그 앞 `d9f05b89`)(2026-12-02 — 슬롯의 깊이: 깊이의 데이터는 앵커의 목록, 옛 층 눈금 걷음. 아래 「2026-12-02 반입」. **전체 동기화**다). 그 앞 `da4e591d` — 명세 표 · 줄 읽기를 런타임에서 걷은 판(2026-11-29 — 그 둘은 ked-story-tools `src/St.Spec`의 것이 됐다. 이 툴은 쓰지 않았다). 그 사이의 `motion`의 길이 배율 · 세기 배율 · `flip`(`27228323` — `Motion/MotionPlay.cs`, `MotionMath`에 겹쳐 적은 함수 넷)도 함께 들어왔다. **전체 동기화**다. 그 앞 `ddee266e`(이동의 축) |
+| 원본 | `ked-presentation-runtime` `refactor/overlay-screens` @ `8c89b42c`(2026-12-03 — 덮는 화면: 닫으면 그 화면의 슬롯을 걷는다 `StageState.RemoveSlot` · `insert_open` · `insert_close`. 바뀐 파일 4 · 시험 사본 `StageReducerTests`. 그 앞 `feat/depth-rig-tool` `d9f05b89`)(2026-12-02 — 슬롯의 깊이: 깊이의 데이터는 앵커의 목록, 옛 층 눈금 걷음. 아래 「2026-12-02 반입」. **전체 동기화**다). 그 앞 `da4e591d` — 명세 표 · 줄 읽기를 런타임에서 걷은 판(2026-11-29 — 그 둘은 ked-story-tools `src/St.Spec`의 것이 됐다. 이 툴은 쓰지 않았다). 그 사이의 `motion`의 길이 배율 · 세기 배율 · `flip`(`27228323` — `Motion/MotionPlay.cs`, `MotionMath`에 겹쳐 적은 함수 넷)도 함께 들어왔다. **전체 동기화**다. 그 앞 `ddee266e`(이동의 축) |
 | 반입일 | 2026-12-02. 그 앞 2026-11-29. 더 앞의 전체 동기화는 2026-11-23 `ddee266e`(`docs/PLAN-move-axes.md` S2) · 2026-11-22 `b56a2ebc`(리그의 계층 — `docs/PLAN-rig-layers.md` S3) |
 | 뜬 방법 | 작업 트리가 아니라 **커밋**에서 — `git archive ddee266e Assets/Ked.Presentation/Core Assets/Ked.Presentation/Tests/EditMode ExportedTuning`. 저쪽 커밋의 파일은 LF다(작업 트리는 CRLF) |
 | 범위 | `Ease/`·`Emoji/`·`Motion/`·`Primitives/`·`Reduce/`·`State/`·`Tokens/`·`Transforms/`·`Tuning/` 소스와 `Documentation~/`(`Read/` · `Spec/`은 2026-11-29부터 저쪽에 없다 — 아래 문장의 그 둘 이야기는 지난 것이다). `Read/`(줄 읽기) · `Spec/`(커맨드 명세 표)는 이 툴이 쓰지 않지만 코어의 일부라 함께 둔다(추출기가 명세 표를 부른다) |
