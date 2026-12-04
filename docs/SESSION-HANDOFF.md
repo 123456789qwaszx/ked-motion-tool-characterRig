@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| 저장소 · 브랜치 | `ked-motion-tool-characterRig` · **`dev`** (`main`은 출발점 그대로, 건드리지 않는다) |
+| 저장소 · 브랜치 | `ked-motion-tool-characterRig` · **`dev`** (`main`은 릴리스한 판 — 릴리스 때만 움직인다) |
 | 마지막 커밋 | `git log`로 본다 — 이 문서를 처음 넣은 것은 `fe569b3`, 그 뒤 3단계의 1~3(`a48f810` · `9dd43a2` · `85a264e`)과 점검(`63305e1`), 점검으로 찾은 것을 고친 커밋들(`9056706` A1~A3 … `bff3103` D5)이 들어갔다 |
 | 테스트 | 916건 통과 — 코어 438 · 도메인 334 · 화면 144 (11-18 30fps · `flip` 뒤) |
 | 작업 트리 | 깨끗하다. 소유자 PC의 사본에는 추적하지 않는 자동 저장본 `examples/emoji/emoji-examples.autosave.motion-authoring.json`이 있다 — **소유자의 것이니 지우지 않는다** |

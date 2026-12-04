@@ -16,6 +16,7 @@ dotnet run     --project src/Mt.App/Mt.App.csproj
 - SDK는 `global.json`(10.0.100, latestFeature). 패키지 판은 `Directory.Packages.props` 한 곳(Avalonia 12.1.1).
 - `Directory.Build.props`: ImplicitUsings·Nullable·TreatWarningsAsErrors·LangVersion latest. 반입 코어만 자기 csproj에서 LangVersion 9 · netstandard2.1 · ImplicitUsings/Nullable 끔으로 되돌린다(유니티 호환).
 - CI: `.github/workflows/test.yml` — `main`·`dev` 푸시와 PR, ubuntu-latest, restore → build → test. 테스트 프로젝트 셋(Core 426 · Authoring 320 · App 134건, 2026-11-12). Windows 패키지 스모크는 아직 없다.
+- 릴리스: `.github/workflows/release.yml` — `v*` 태그를 밀면 windows-latest가 `Mt.App`을 exe 하나(win-x64, self-contained)로 지어 GitHub 릴리스에 붙인다(§4.8).
 - 로컬에 SDK를 못 깔면 CI가 유일한 검증이다. `dotnet test`의 요약 줄이 **셋**(세 프로젝트) 나오는지 세고 "전부 통과"라고 말한다 — 빌드에 실패한 프로젝트는 조용히 건너뛴다.
 
 ## 2. 코드 지도 — 어디를 열면 되나
@@ -99,6 +100,16 @@ dotnet run     --project src/Mt.App/Mt.App.csproj
 런타임 저장소(`ked-presentation-runtime`) `Assets/Ked.Presentation/Tests/EditMode/UnityParity/ToolExport~/`가 사본이다(코어와 반대 방향).
 고치면 `StageParityTests`를 녹색으로 만든 뒤 두 파일을 그대로 런타임 쪽에 복사하고(런타임은 소유자가 커밋한다), 그쪽 테스트 머리 주석의 출처 커밋을 고친다.
 `motions.json`은 바이트 비교 대상이라 손으로 고치지 않는다 — `StageParityTests.ParityDocument()`를 고치고 내보낸 결과로 바꾼다.
+
+### 4.8 릴리스
+
+`main`은 릴리스한 판이다. 판 번호는 `v0.x.y` — 쓰는 사람이 따라 바꿀 것(저작본 형식 · 내보내는 파일 · 짝 런타임)이 바뀌면 가운데를, 고치기만 했으면 끝을 올린다.
+
+1. 코어 사본이 런타임 `dev`의 커밋과 같은지 본다(`vendoring.md` — 가지의 커밋이면 먼저 맞춘다).
+2. 릴리스 노트 `docs/releases/<태그>.md`를 쓴다 — 받기 · 짝(런타임 커밋 · 저작본 · 내보내는 파일) · 들어 있는 것 · 없는 것. 없으면 GitHub이 커밋 목록으로 채운다.
+3. `dev`를 푸시하고 CI(test)가 통과하는 것을 본다.
+4. `git checkout main && git merge --ff-only dev && git push origin main`
+5. `git tag <태그> && git push origin <태그>` — release가 exe zip을 붙인 릴리스를 만든다.
 
 ## 5. 테스트 작성 요령
 

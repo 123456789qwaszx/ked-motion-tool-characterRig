@@ -15,6 +15,8 @@
 
 ## 처음 열기
 
+[Releases](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/releases)에서 `…-win-x64.zip`을 받아 `Mt.App.exe`를 연다(.NET을 따로 깔지 않아도 된다). 소스에서 돌릴 때는:
+
 ```
 dotnet run --project src/Mt.App/Mt.App.csproj
 ```
