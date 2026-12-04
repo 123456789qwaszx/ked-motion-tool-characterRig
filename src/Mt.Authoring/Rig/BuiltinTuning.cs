@@ -11,8 +11,8 @@ namespace Mt.Authoring.Rig;
 /// </summary>
 public static class BuiltinTuning
 {
-    /// <summary>원본 — 런타임 커밋과 익스포트 시각(export-report.json). 리그의 계층을 바꾼 뒤의 덤프다(character 20노드 · screenEffect · emoji · camera).</summary>
-    public const string Source = "ked-presentation-runtime b56a2ebc · ExportedTuning 2026-11-21";
+    /// <summary>원본 — 런타임 커밋과 익스포트 시각(export-report.json). 덤프의 리그는 character · screenEffect · emoji · camera다.</summary>
+    public const string Source = "ked-presentation-runtime 7847bf63 · ExportedTuning 2026-12-03";
 
     private const string Prefix = "Defaults/";
 
