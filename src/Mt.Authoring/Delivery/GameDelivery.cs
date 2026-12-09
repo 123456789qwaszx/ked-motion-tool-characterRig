@@ -100,6 +100,74 @@ public sealed record GameTargets(string? Motions, string? Emojis, string? Delive
         return Path.GetRelativePath(directory, Path.GetFullPath(target)).Replace('\\', '/');
     }
 
+    /// <summary>
+    /// 게임 파일의 자리를 정해 자리 파일에 적는다 — 화면의 「게임 파일 자리…」와 <c>mt target</c>이 같은 함수를 지난다(2026-12-09 — 런처로 받은 zip에는
+    /// <c>mt</c>가 없다). <paramref name="motions"/> · <paramref name="emojis"/>가 null이면 그 자리는 그대로, 빈 글이면 걷는다. 같은 자리를 다시 정하면
+    /// 마지막으로 쓴 지문을 지킨다. <paramref name="adoptExisting"/>면 그 자리에 이미 있는 파일을 사람이 덮어도 된다고 확인한 것이다 — 그 파일의 지문을
+    /// 마지막으로 쓴 것으로 적어, 다음 저장이 덮는다(<see cref="HasForeignFile"/>).
+    /// </summary>
+    public static GameTargets Point(string documentPath, string? motions, string? emojis, bool adoptExisting = false)
+    {
+        ArgumentNullException.ThrowIfNull(documentPath);
+
+        GameTargets before = Load(documentPath) ?? new GameTargets(null, null);
+        GameTargets targets = before;
+
+        if (motions is not null)
+        {
+            (string? recorded, string? delivered) = Repoint(documentPath, before.Motions, before.DeliveredMotions, motions, adoptExisting);
+            targets = targets with { Motions = recorded, DeliveredMotions = delivered };
+        }
+
+        if (emojis is not null)
+        {
+            (string? recorded, string? delivered) = Repoint(documentPath, before.Emojis, before.DeliveredEmojis, emojis, adoptExisting);
+            targets = targets with { Emojis = recorded, DeliveredEmojis = delivered };
+        }
+
+        if (motions is not null || emojis is not null)
+        {
+            targets.Save(documentPath);
+        }
+
+        return targets;
+    }
+
+    /// <summary>
+    /// 그 자리에 <b>이 툴이 쓴 적 없는 파일</b>이 이미 있는가 — 있으면 정하기 전에 사람이 덮어도 된다고 확인한다(게임의 기본 <c>motions.json</c>처럼 다른
+    /// 것이 든 파일을 말없이 덮지 않는다). <paramref name="kind"/>는 <see cref="GameDelivery.MotionsKind"/> · <see cref="GameDelivery.EmojisKind"/>.
+    /// </summary>
+    public static bool HasForeignFile(string documentPath, string kind, string target)
+    {
+        ArgumentNullException.ThrowIfNull(documentPath);
+        ArgumentNullException.ThrowIfNull(target);
+
+        string full = Path.GetFullPath(target);
+
+        if (!File.Exists(full))
+        {
+            return false;
+        }
+
+        GameTargets? now = Load(documentPath);
+        (string? recorded, string? delivered) = kind == GameDelivery.EmojisKind ? (now?.Emojis, now?.DeliveredEmojis) : (now?.Motions, now?.DeliveredMotions);
+        bool ours = recorded is not null && Resolve(documentPath, recorded) == full && delivered == GameDelivery.FingerprintOf(full);
+        return !ours;
+    }
+
+    private static (string? Recorded, string? Delivered) Repoint(string documentPath, string? recorded, string? delivered, string target, bool adoptExisting)
+    {
+        if (target.Length == 0)
+        {
+            return (null, null);
+        }
+
+        string full = Path.GetFullPath(target);
+        bool same = recorded is not null && Resolve(documentPath, recorded) == full;
+        string? kept = same ? delivered : null;
+        return (RelativeToDocument(documentPath, full), adoptExisting && File.Exists(full) ? GameDelivery.FingerprintOf(full) : kept);
+    }
+
     /// <summary>자리 파일에 적힌 경로를 실제 경로로.</summary>
     public static string Resolve(string documentPath, string recorded)
     {
@@ -233,7 +301,7 @@ public static class GameDelivery
             if (existing != delivered && !force)
             {
                 return new DeliveryResult(kind, path, DeliveryState.Refused,
-                    "이 툴이 마지막으로 쓴 내용이 아니다 — 바깥에서 고쳤거나 처음 잇는 파일이다. 덮으려면 mt deliver <문서> --force true");
+                    "이 툴이 마지막으로 쓴 내용이 아니다 — 바깥에서 고쳤거나 처음 잇는 파일이다. 덮으려면 「게임 파일 자리…」에서 덮어도 된다고 다시 정한다(mt deliver <문서> --force true)");
             }
         }
         else if (Path.GetDirectoryName(path) is { Length: > 0 } directory && !Directory.Exists(directory))
@@ -245,6 +313,9 @@ public static class GameDelivery
         delivered = print;
         return new DeliveryResult(kind, path, DeliveryState.Written, what);
     }
+
+    /// <summary>그 파일의 지문 — 자리 파일의 <c>delivered</c>와 견준다. 줄 끝 문자는 견주지 않는다.</summary>
+    public static string FingerprintOf(string path) => Fingerprint(File.ReadAllText(path));
 
     // 줄 끝 문자는 견주지 않는다 — git이 체크아웃하며 CRLF로 바꾼 파일도 같은 내용이다.
     private static string Fingerprint(string text)

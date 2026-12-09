@@ -901,6 +901,9 @@ public partial class MainWindow : Window
         ToolTip.SetTip(_exportScope, "내보낼 범위 — 전체 / 선택 오브젝트의 rigKind 모션만 / 선택 오브젝트가 입을 수 있는 모션만. 모션의 주인은 rigKind다");
         Toolbar.Children.Add(OnlyIn(WorkMode.Motion, ToolButton("motions.json 내보내기…", OnExportClick)));
         Toolbar.Children.Add(OnlyIn(WorkMode.Emoji, EmojiExportButton()));
+        Button targets = ToolButton("게임 파일 자리…", (_, _) => OpenGameTargets());
+        ToolTip.SetTip(targets, "저장할 때마다 다시 쓸 게임 파일(motions.json · emojis.json)의 자리를 정한다 — 유니티 프로젝트 안. PC마다 한 번");
+        Toolbar.Children.Add(targets);
         Toolbar.Children.Add(Separator());
         Toolbar.Children.Add(ToolButton("되돌리기", (_, _) => UndoCommand()));
         Toolbar.Children.Add(ToolButton("다시하기", (_, _) => RedoCommand()));

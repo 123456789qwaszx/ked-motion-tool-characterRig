@@ -118,6 +118,48 @@ public sealed class GameDeliveryTests : IDisposable
     }
 
     [Fact]
+    public void 이미_있는_파일은_덮어도_된다고_정해야_다음_저장이_덮는다()
+    {
+        // 게임에 이미 있는 다른 모션 파일 — 화면의 「게임 파일 자리…」가 사람에게 묻는다(2026-12-09).
+        string path = Game("motions.json");
+        File.WriteAllText(path, "{ \"schema\": \"motions/2\", \"motions\": [] }");
+        Assert.True(GameTargets.HasForeignFile(_document, GameDelivery.MotionsKind, path));
+        Assert.False(GameTargets.HasForeignFile(_document, GameDelivery.MotionsKind, Game("none.motions.json")));
+
+        GameTargets.Point(_document, path, null);
+        (int refusedCode, JsonNode refused) = Run("deliver", _document);
+        Assert.Equal(1, refusedCode);
+        Assert.Equal("refused", StateOf(refused, "motions"));
+
+        GameTargets adopted = GameTargets.Point(_document, path, null, adoptExisting: true);
+        Assert.Equal("../game/motions.json", adopted.Motions);
+        Assert.False(GameTargets.HasForeignFile(_document, GameDelivery.MotionsKind, path));
+
+        (int code, JsonNode written) = Run("deliver", _document);
+        Assert.Equal(0, code);
+        Assert.Equal("written", StateOf(written, "motions"));
+        Assert.False(GameTargets.HasForeignFile(_document, GameDelivery.MotionsKind, path));
+    }
+
+    [Fact]
+    public void 같은_자리를_다시_정하면_마지막으로_쓴_지문을_지키고_빈_글이면_걷는다()
+    {
+        GameTargets.Point(_document, Game("gestures.motions.json"), Game("emojis.json"));
+        Run("deliver", _document);
+        string? delivered = GameTargets.Load(_document)!.DeliveredMotions;
+        Assert.NotNull(delivered);
+
+        GameTargets again = GameTargets.Point(_document, Game("gestures.motions.json"), null);
+        Assert.Equal(delivered, again.DeliveredMotions);
+        Assert.Equal("unchanged", StateOf(Run("deliver", _document).Json, "motions"));
+
+        GameTargets cleared = GameTargets.Point(_document, string.Empty, null);
+        Assert.Null(cleared.Motions);
+        Assert.Null(cleared.DeliveredMotions);
+        Assert.Equal("../game/emojis.json", cleared.Emojis);
+    }
+
+    [Fact]
     public void 게임_폴더가_없으면_막힌다()
     {
         Run("target", _document, "--motions", Path.Combine(_directory, "nowhere", "gestures.motions.json"));

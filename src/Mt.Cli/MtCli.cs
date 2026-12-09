@@ -240,22 +240,7 @@ public static partial class MtCli
     private static int Target(Options options, TextWriter stdout)
     {
         string path = options.Positional(0, "문서 경로");
-        GameTargets targets = GameTargets.Load(path) ?? new GameTargets(null, null);
-
-        if (options.Value("motions") is { } motions)
-        {
-            targets = targets with { Motions = GameTargets.RelativeToDocument(path, motions), DeliveredMotions = null };
-        }
-
-        if (options.Value("emojis") is { } emojis)
-        {
-            targets = targets with { Emojis = GameTargets.RelativeToDocument(path, emojis), DeliveredEmojis = null };
-        }
-
-        if (options.Value("motions") is not null || options.Value("emojis") is not null)
-        {
-            targets.Save(path);
-        }
+        GameTargets targets = GameTargets.Point(path, options.Value("motions"), options.Value("emojis"));
 
         Write(stdout, new JsonObject
         {
