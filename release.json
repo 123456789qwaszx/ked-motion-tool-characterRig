@@ -1,0 +1,20 @@
+{
+  "format": "ked-release/1",
+  "tool": "ked-motion-tool-characterRig",
+  "name": "Character Rig",
+  "summary": "캐릭터 모션과 이모지를 짓는다 — 애니메이터의 툴",
+  "version": "0.0.0",
+  "packages": {
+    "win-x64": {
+      "asset": "ked-motion-tool-characterRig-v{version}-win-x64.zip",
+      "run": "Mt.App.exe"
+    }
+  },
+  "pins": [
+    { "repo": "ked-presentation-runtime", "part": "presentation-core", "commit": "7847bf63" }
+  ],
+  "formats": {
+    "reads": ["motion-authoring/3"],
+    "writes": ["motions/2", "emojis/2"]
+  }
+}
