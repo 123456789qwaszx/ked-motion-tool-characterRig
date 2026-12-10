@@ -411,7 +411,16 @@ public sealed class DocumentSession
         {
             SetStatus($"저장했다: {path} — {GameDelivery.Describe(LastDelivery)}");
         }
+        else if (!File.Exists(GameTargets.PathFor(path)) && ProjectFolder.Suggest(path) is not null)
+        {
+            // 프로젝트의 정해진 곳에 든 저작본인데 자리를 정하지 않았다 — 조용히 넘기지 않는다(2026-12-10 소유자 R4).
+            // 자리 파일이 있는데 칸이 빈 것은 일부러 걷은 것이라 말하지 않는다.
+            SetStatus($"저장했다: {path} — {NoTargetsNotice}");
+        }
     }
+
+    /// <summary>프로젝트 안의 저작본인데 게임 파일의 자리를 정하지 않았을 때 저장이 남기는 말.</summary>
+    public const string NoTargetsNotice = "게임 파일의 자리를 정하지 않아 플레이어에는 나가지 않았다 — 「게임 파일 자리…」";
 
     /// <summary>리그 덤프를 싣고 문서에 경로(문서 기준 상대)와 해시를 적는다.</summary>
     public void LoadRig(string path)

@@ -1,5 +1,6 @@
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Mt.App.Services;
 using Mt.Authoring.Delivery;
 
 namespace Mt.App.Tests;
@@ -153,6 +154,55 @@ public class GameTargetsShellTests
 
             window.OpenGameTargetsFromForm();
             Assert.Equal((gestures, "", "", "정하기"), window.GameTargetsFormState);
+        });
+    }
+
+    [Fact]
+    public void 프로젝트의_저작본이_자리를_정하지_않았으면_저장할_때_알린다()
+    {
+        RunInProject(Path.Combine("motions", "cards.motion-authoring.json"), (window, document, _) =>
+        {
+            window.Session.Save();
+
+            Assert.Empty(window.Session.LastDelivery);
+            Assert.Equal($"저장했다: {document} — {DocumentSession.NoTargetsNotice}", window.Session.Status);
+        });
+    }
+
+    [Fact]
+    public void 자리_파일이_있고_칸을_비웠으면_저장할_때_조용하다()
+    {
+        RunInProject(Path.Combine("motions", "cards.motion-authoring.json"), (window, document, _) =>
+        {
+            // 일부러 걷었다 — 자리 파일은 있고 칸은 비었다.
+            GameTargets.Point(document, string.Empty, string.Empty);
+            Assert.True(File.Exists(GameTargets.PathFor(document)));
+
+            window.Session.Save();
+
+            Assert.Empty(window.Session.LastDelivery);
+            Assert.Equal($"저장했다: {document}", window.Session.Status);
+        });
+    }
+
+    [Fact]
+    public void 프로젝트_밖의_저작본은_저장할_때_조용하다()
+    {
+        Run((window, document, _) =>
+        {
+            window.Session.Open(document);
+            window.Session.Save();
+            Assert.Equal($"저장했다: {document}", window.Session.Status);
+        });
+    }
+
+    [Fact]
+    public void 프로젝트_안이라도_정해진_곳_밖의_저작본은_저장할_때_조용하다()
+    {
+        RunInProject("cards.motion-authoring.json", (window, document, _) =>
+        {
+            window.Session.Save();
+            Assert.Equal($"저장했다: {document}", window.Session.Status);
         });
     }
 
