@@ -181,13 +181,15 @@
 | 1 (R5 · R6) | `9feec29` | `Delivery/AtomicFile.cs` — 게임 파일과 자리 파일을 한 번에 바꿔 쓴다. 바꿔 쓰지 못한 게임 파일은 그 파일만 `Blocked`로 두고 다른 파일은 이어 쓴다(이미 쓴 것의 지문이 자리 파일에 남아야 다음 저장이 제가 쓴 파일을 "바깥에서 바뀌었다"고 보지 않는다). `Delivery/ProjectFolder.cs`의 `Find` · `IsInGameFolder` |
 | 2 (R1 · R2 · R3 · R6 · R7) | `005c6da` | `ProjectFolder.Suggest`, 창이 권하는 자리를 채우고 "프로젝트의 자리를 채웠다 — 맞으면 「정하기」". **자리 파일이 아직 없을 때만 채운다**(지은 세션이 R4의 금에 맞춰 정했다 — 자리 파일이 있으면 빈 칸은 일부러 걷은 것이라, 칸마다 채우면 「정하기」를 누를 때 걷은 칸이 다시 정해진다). 「정하기」는 `game/` 안이면 없는 폴더도 받는다. 안내 글에서 유니티 이야기를 걷었다 |
 | 3 (R4) | `37b6def` | `DocumentSession.DeliverToGame` — 자리 파일이 없고 `Suggest`가 권할 것이 있으면 상태 줄에 알린다 |
-| 4 | (이 문서) | `USER-GUIDE.md` 1절 · `AUTHORING-FILES.md`의 `mt deliver` 줄(쓰는 법만 — `mt`의 출력 꼴은 그대로) · 이 절. 창의 그림은 그림 설명서에 없어 다시 뽑을 것이 없다 |
+| 4 | `6a149a0` | `USER-GUIDE.md` 1절 · `AUTHORING-FILES.md`의 `mt deliver` 줄(쓰는 법만 — `mt`의 출력 꼴은 그대로) · 이 절. 창의 그림은 그림 설명서에 없어 다시 뽑을 것이 없다 |
 
 시험: `AtomicFileTests` · `ProjectFolderTests` · `GameDeliveryTests`(프로젝트의 `game/` · 잡힌 파일) · `GameTargetsShellTests`(채우기 · 알림). 잠금 시험 둘은 Windows에서만 뜻이 있다(다른 곳에서는 이름 바꾸기가 막히지 않는다). 고친 창은 `MT_RENDER_DIR`로 뽑아 보았다(`targets-project-motions` · `targets-project-shots`).
 
 **하지 않은 것**: 저작본이 여럿일 때 게임 파일을 나누기(써 본 뒤에 정한다) · 이모지를 여러 파일에서 읽기(플레이어의 약속을 바꾸는 일) · 「재생」 단추 · `mt`의 새 명령.
 
-**사람이 확인할 것**: 플레이어를 켜 둔 채 여러 번 저장해도 "읽지 못했다"가 뜨지 않고 `game/`에 `.tmp`가 남지 않는다 · `sample-project/motions/`의 저작본으로 창을 열면 두 칸이 차 있고, 「정하기」 → "덮어도 된다" → 저장하면 플레이어가 다시 튼다 · 예제의 이모지(플레이어 계획 P2의 6의 5 — 소유자와 함께).
+**5 — 예제의 이모지(2026-12-11, 런타임 커밋 `a4b213b1` · `ed2a7e00`)**: 견본 프로젝트(`sample-project`)의 이모지를 23종으로 살렸다(소유자 — "전부 살린다"). 견본의 저작본 `sample-project/motions/cards.motion-authoring.json`은 이 저장소의 `library/cards`에서 지었다 — 몸짓 17은 그대로(견본의 `game/motions.json`과 바이트까지 같았다), 이모지 22는 움직임을 그대로 두고 그림을 소유자가 그린 것(런타임 `Assets/Samples/Content/Art/Emoji`)으로 · 크기(`scale`)를 보이는 테두리의 긴 변으로 견주어 다시 맞췄다. 조각이던 넷은 한 장으로 짰다(`shy` · `symbol` · `think` — 남긴 그림 하나에 무리 전체의 테두리를 맞춤, `speechless` — 네 장을 점이 찍히는 때에 `image` 채널로 바꿔 끼움). `talk`은 원작의 44° 기울임을 걷었다. `twinkle`은 `examples/emoji`의 것. `mt validate` 문제 0, `mt target` · `mt deliver --force true`로 게임 파일을 냈다. 지은 스크립트는 git 밖(`artifacts/claude/build-sample-emojis.py`). **`library/cards` 자체는 바꾸지 않았다** — 원작 그림을 쓰는 작업공간용 세트로 남는다.
+
+**사람이 확인할 것**: 플레이어를 켜 둔 채 여러 번 저장해도 "읽지 못했다"가 뜨지 않고 `game/`에 `.tmp`가 남지 않는다 · `sample-project/motions/`의 저작본으로 창을 열면 정한 자리가 서 있고, 고쳐 저장하면 플레이어가 다시 튼다 · 플레이어를 다시 빌드해 견본의 이모지 23종이 뜬다 — 크기 · 자리는 그림을 바꾸며 계산으로 맞춘 것이라 눈으로 다듬을 것(특히 `talk` · `sigh` · `think`).
 
 ### 고치지 않은 것 — 까닭
 
