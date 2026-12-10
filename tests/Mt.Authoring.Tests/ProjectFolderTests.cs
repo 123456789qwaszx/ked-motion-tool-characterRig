@@ -29,6 +29,35 @@ public sealed class ProjectFolderTests : IDisposable
     }
 
     [Fact]
+    public void motions의_저작본에는_game의_두_파일을_권한다()
+    {
+        SuggestedTargets suggested = ProjectFolder.Suggest(Path.Combine(_project, "motions", "cards.motion-authoring.json"))!;
+
+        Assert.Equal(_project, suggested.Project);
+        Assert.Equal(Path.Combine(_project, "game", "motions.json"), suggested.Motions);
+        Assert.Equal(Path.Combine(_project, "game", "emojis.json"), suggested.Emojis);
+    }
+
+    [Fact]
+    public void 이야기의_샷_저작본에는_그_이야기의_모션_파일만_권한다()
+    {
+        // 플레이어는 이모지를 game/emojis.json 하나에서만 읽는다 — 샷 저작본의 이모지는 보낼 곳이 없다.
+        SuggestedTargets suggested = ProjectFolder.Suggest(Path.Combine(_project, "stories", "leafia", "shots", "leafia01.motion-authoring.json"))!;
+
+        Assert.Equal(Path.Combine(_project, "game", "story", "leafia", "leafia01.motions.json"), suggested.Motions);
+        Assert.Null(suggested.Emojis);
+    }
+
+    [Fact]
+    public void 정해진_곳_밖의_저작본에는_권하지_않는다()
+    {
+        Assert.Null(ProjectFolder.Suggest(Path.Combine(_project, "cards.motion-authoring.json")));
+        Assert.Null(ProjectFolder.Suggest(Path.Combine(_project, "motions", "old", "cards.motion-authoring.json")));
+        Assert.Null(ProjectFolder.Suggest(Path.Combine(_project, "stories", "leafia", "cards.motion-authoring.json")));
+        Assert.Null(ProjectFolder.Suggest(Path.Combine(_directory, "motions", "cards.motion-authoring.json")));
+    }
+
+    [Fact]
     public void 프로젝트의_game_안인지_본다()
     {
         Assert.True(ProjectFolder.IsInGameFolder(Path.Combine(_project, "game", "motions.json")));

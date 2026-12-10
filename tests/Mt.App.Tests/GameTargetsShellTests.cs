@@ -1,3 +1,5 @@
+using Avalonia.Headless;
+using Avalonia.Media.Imaging;
 using Mt.Authoring.Delivery;
 
 namespace Mt.App.Tests;
@@ -31,6 +33,126 @@ public class GameTargetsShellTests
                 window.Close();
                 Directory.Delete(directory, recursive: true);
             }
+        });
+    }
+
+    // 프로젝트(ked-project.json이 든 폴더)를 지어 그 안의 relative 자리에 저작본을 둔다 — 진짜 프로젝트는 쓰지 않는다.
+    private static void RunInProject(string relative, Action<MainWindow, string, string> body)
+    {
+        HeadlessUi.Run(() =>
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "ked-motion-tool-tests", $"targets-{Guid.NewGuid():N}");
+            string project = Path.Combine(directory, "sample-project");
+            Directory.CreateDirectory(Path.Combine(project, "game"));
+            File.WriteAllText(Path.Combine(project, ProjectFolder.FileName), "{}");
+            string settings = Path.Combine(directory, "settings.json");
+            File.WriteAllText(settings, "{}");
+            string document = Path.Combine(project, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(document)!);
+            File.Copy(Path.Combine(EmojiExampleWindow.RepoRoot(), "library", "cards.motion-authoring.json"), document);
+            var window = new MainWindow(settings) { Width = 1280, Height = 800 };
+            window.Show();
+
+            try
+            {
+                window.Session.Open(document);
+                body(window, document, project);
+            }
+            finally
+            {
+                window.Close();
+                Directory.Delete(directory, recursive: true);
+            }
+        });
+    }
+
+    // 고친 창을 눈으로 본다 — MT_RENDER_DIR이 있을 때만 그림 파일(targets-*)로 뽑는다.
+    private static void Shot(MainWindow window, string name)
+    {
+        if (RenderShots.Directory is not { } directory || window.GameTargetsWindow is not { } targets)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(directory);
+        Bitmap? frame = targets.CaptureRenderedFrame();
+        frame?.Save(Path.Combine(directory, name + ".png"), new PngBitmapEncoderOptions());
+    }
+
+    [Fact]
+    public void 프로젝트의_motions에_든_저작본은_game의_두_파일이_채워지고_정하면_저장이_쓴다()
+    {
+        RunInProject(Path.Combine("motions", "cards.motion-authoring.json"), (window, document, project) =>
+        {
+            // 견본처럼 저작본 없이 실은 게임 파일이 이미 있다.
+            string motions = Path.Combine(project, "game", "motions.json");
+            string emojis = Path.Combine(project, "game", "emojis.json");
+            File.WriteAllText(motions, "{ \"note\": \"견본의 몸짓\" }");
+            File.WriteAllText(emojis, "{ \"note\": \"견본의 이모지\" }");
+
+            window.OpenGameTargetsFromForm();
+            Assert.Equal((motions, emojis, "프로젝트의 자리를 채웠다 — 맞으면 「정하기」", "정하기"), window.GameTargetsFormState);
+            Assert.False(File.Exists(GameTargets.PathFor(document))); // 채우기만 했다 — 적는 것은 「정하기」다
+            Shot(window, "targets-project-motions");
+
+            // 이 툴이 쓴 적 없는 파일이라 한 번 더 묻는다(R7).
+            Assert.StartsWith("이미 있는 파일이다 — motions.json · emojis.json", window.SetGameTargetsFromForm());
+            Assert.Null(window.SetGameTargetsFromForm());
+
+            GameTargets targets = GameTargets.Load(document)!;
+            Assert.Equal("../game/motions.json", targets.Motions);
+            Assert.Equal("../game/emojis.json", targets.Emojis);
+
+            window.Session.Save();
+            Assert.All(window.Session.LastDelivery, r => Assert.Equal(DeliveryState.Written, r.State));
+            Assert.Equal(2, window.Session.LastDelivery.Count);
+            Assert.DoesNotContain("견본의 몸짓", File.ReadAllText(motions));
+            Assert.DoesNotContain("견본의 이모지", File.ReadAllText(emojis));
+        });
+    }
+
+    [Fact]
+    public void 이야기의_샷_저작본은_그_이야기의_모션_파일이_채워지고_없는_폴더도_받는다()
+    {
+        RunInProject(Path.Combine("stories", "leafia", "shots", "leafia01.motion-authoring.json"), (window, document, project) =>
+        {
+            string motions = Path.Combine(project, "game", "story", "leafia", "leafia01.motions.json");
+
+            window.OpenGameTargetsFromForm();
+            Assert.Equal((motions, "", "프로젝트의 자리를 채웠다 — 맞으면 「정하기」", "정하기"), window.GameTargetsFormState);
+            Shot(window, "targets-project-shots");
+
+            // game/story/leafia는 아직 없다 — 프로젝트의 game/ 안이라 받고, 저장할 때 만든다(R6).
+            Assert.Null(window.SetGameTargetsFromForm());
+            Assert.Equal("../../../game/story/leafia/leafia01.motions.json", GameTargets.Load(document)!.Motions);
+
+            window.Session.Save();
+            Assert.Equal(DeliveryState.Written, Assert.Single(window.Session.LastDelivery).State);
+            Assert.True(File.Exists(motions));
+        });
+    }
+
+    [Fact]
+    public void 프로젝트_안이라도_정해진_곳_밖의_저작본은_채우지_않는다()
+    {
+        RunInProject("cards.motion-authoring.json", (window, _, _) =>
+        {
+            window.OpenGameTargetsFromForm();
+            Assert.Equal(("", "", "", "정하기"), window.GameTargetsFormState);
+        });
+    }
+
+    [Fact]
+    public void 자리_파일이_있으면_정한_값_그대로이고_걷은_칸은_다시_채우지_않는다()
+    {
+        RunInProject(Path.Combine("motions", "cards.motion-authoring.json"), (window, document, project) =>
+        {
+            // 이모지 칸은 일부러 걷었다 — 모션만 다른 자리에 정했다.
+            string gestures = Path.Combine(project, "game", "gestures.motions.json");
+            GameTargets.Point(document, gestures, null);
+
+            window.OpenGameTargetsFromForm();
+            Assert.Equal((gestures, "", "", "정하기"), window.GameTargetsFormState);
         });
     }
 
