@@ -1,0 +1,41 @@
+using Mt.Authoring.Delivery;
+
+namespace Mt.Authoring.Tests;
+
+/// <summary>프로젝트 폴더(<c>ked-project.json</c>이 든 곳)를 알아본다 — 지어낸 폴더로 본다.</summary>
+public sealed class ProjectFolderTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "ked-motion-tool-tests", $"project-{Guid.NewGuid():N}");
+    private readonly string _project;
+
+    public ProjectFolderTests()
+    {
+        _project = Path.Combine(_directory, "sample-project");
+        Directory.CreateDirectory(Path.Combine(_project, "motions"));
+        File.WriteAllText(Path.Combine(_project, ProjectFolder.FileName), "{}");
+    }
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    [Fact]
+    public void 위로_올라가며_프로젝트를_찾는다()
+    {
+        Assert.Equal(_project, ProjectFolder.Find(Path.Combine(_project, "motions")));
+        Assert.Equal(_project, ProjectFolder.Find(_project));
+
+        // 아직 없는 폴더에서도 위로 올라간다 — 처음 쓰는 자리를 볼 때.
+        Assert.Equal(_project, ProjectFolder.Find(Path.Combine(_project, "game", "story", "s1")));
+        Assert.Null(ProjectFolder.Find(_directory));
+    }
+
+    [Fact]
+    public void 프로젝트의_game_안인지_본다()
+    {
+        Assert.True(ProjectFolder.IsInGameFolder(Path.Combine(_project, "game", "motions.json")));
+        Assert.True(ProjectFolder.IsInGameFolder(Path.Combine(_project, "GAME", "story", "s1", "cards.motions.json")));
+
+        Assert.False(ProjectFolder.IsInGameFolder(Path.Combine(_project, "game.json")));
+        Assert.False(ProjectFolder.IsInGameFolder(Path.Combine(_project, "motions", "motions.json")));
+        Assert.False(ProjectFolder.IsInGameFolder(Path.Combine(_directory, "game", "motions.json")));
+    }
+}

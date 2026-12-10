@@ -169,6 +169,85 @@ public sealed class GameDeliveryTests : IDisposable
         Assert.Equal("blocked", StateOf(json, "motions"));
     }
 
+    [Fact]
+    public void 프로젝트의_game_안이면_없는_폴더를_만든다()
+    {
+        // 이야기의 샷 모션은 game/story/<이야기>/에 처음 쓰는 것일 수 있다(2026-12-10 소유자 R6).
+        string project = Path.Combine(_directory, "project");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, ProjectFolder.FileName), "{}");
+        string path = Path.Combine(project, "game", "story", "s1", "cards.motions.json");
+        Run("target", _document, "--motions", path);
+
+        (int code, JsonNode json) = Run("deliver", _document);
+
+        Assert.Equal(0, code);
+        Assert.Equal("written", StateOf(json, "motions"));
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public void 프로젝트_안이라도_game_밖이면_없는_폴더는_막힌다()
+    {
+        string project = Path.Combine(_directory, "project");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, ProjectFolder.FileName), "{}");
+        string path = Path.Combine(project, "other", "cards.motions.json");
+        Run("target", _document, "--motions", path);
+
+        (int code, JsonNode json) = Run("deliver", _document);
+
+        Assert.Equal(1, code);
+        Assert.Equal("blocked", StateOf(json, "motions"));
+        Assert.False(Directory.Exists(Path.Combine(project, "other")));
+    }
+
+    [Fact]
+    public void 게임_파일과_자리_파일은_임시_파일을_남기지_않는다()
+    {
+        Run("target", _document, "--motions", Game("gestures.motions.json"), "--emojis", Game("emojis.json"));
+        Run("deliver", _document);
+        Run("key", _document, "--motion", "g02_nod", "--node", "CharacterPortrait_Track_Move", "--kind", "position", "--axis", "y", "--time", "0.26666668", "--value", "-60");
+        Run("deliver", _document);
+
+        Assert.Empty(Directory.GetFiles(_directory, "*" + AtomicFile.TempSuffix, SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void 플레이어가_잡고_있는_파일만_막히고_쓴_것의_지문은_남는다()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // 읽는 쪽이 잡은 파일의 이름 바꾸기가 막히는 것은 Windows다.
+        }
+
+        // 이모지 자리에는 이 툴이 쓴 적 없는 파일이 있다 — 덮어도 된다고 정한다.
+        string emojis = Game("emojis.json");
+        File.WriteAllText(emojis, "{}");
+        GameTargets.Point(_document, Game("gestures.motions.json"), emojis, adoptExisting: true);
+        Run("key", _document, "--motion", "g02_nod", "--node", "CharacterPortrait_Track_Move", "--kind", "position", "--axis", "y", "--time", "0.26666668", "--value", "-60");
+
+        // 플레이어가 이모지 파일을 다시 해 보는 1초보다 오래 잡고 있다 — 모션은 쓰고 이모지만 막힌다.
+        using (new FileStream(emojis, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            (int blockedCode, JsonNode blocked) = Run("deliver", _document);
+            Assert.Equal(1, blockedCode);
+            Assert.Equal("written", StateOf(blocked, "motions"));
+            Assert.Equal("blocked", StateOf(blocked, "emojis"));
+        }
+
+        Assert.Equal("{}", File.ReadAllText(emojis));
+        Assert.Equal(GameDelivery.FingerprintOf(Game("gestures.motions.json")), GameTargets.Load(_document)!.DeliveredMotions);
+
+        // 다시 고쳐 저장하면 둘 다 쓴다 — 앞서 쓴 모션을 "바깥에서 바뀌었다"고 보지 않는다.
+        Run("key", _document, "--motion", "g02_nod", "--node", "CharacterPortrait_Track_Move", "--kind", "position", "--axis", "y", "--time", "0.26666668", "--value", "-50");
+        (int code, JsonNode json) = Run("deliver", _document);
+        Assert.Equal(0, code);
+        Assert.Equal("written", StateOf(json, "motions"));
+        Assert.Equal("written", StateOf(json, "emojis"));
+        Assert.Empty(Directory.GetFiles(_directory, "*" + AtomicFile.TempSuffix, SearchOption.AllDirectories));
+    }
+
     private static string RepoRoot()
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);

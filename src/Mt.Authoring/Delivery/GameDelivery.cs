@@ -90,7 +90,7 @@ public sealed record GameTargets(string? Motions, string? Emojis, string? Delive
         }
 
         string json = root.ToJsonString(Indented).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
-        File.WriteAllBytes(PathFor(documentPath), new UTF8Encoding(false).GetBytes(json));
+        AtomicFile.WriteAllText(PathFor(documentPath), json);
     }
 
     /// <summary>저작본 기준 상대 경로로 — 자리 파일에 적는 꼴(구분자는 <c>/</c>).</summary>
@@ -204,6 +204,7 @@ public sealed record DeliveryResult(string Kind, string Path, DeliveryState Stat
 /// <summary>
 /// 저작본을 게임 파일로 낸다 — 화면의 저장과 <c>mt deliver</c>가 같은 함수를 지난다. 내는 내용은 <see cref="MotionExport"/> ·
 /// <see cref="EmojiExport"/>의 것 그대로다(검증을 지나야 나간다). 바깥에서 바뀐 게임 파일은 덮지 않는다 — 마지막으로 쓴 지문과 견준다.
+/// 게임 파일은 한 번에 바꿔 쓴다(<see cref="AtomicFile"/> — 플레이어가 0.5초마다 읽는다).
 /// </summary>
 public static class GameDelivery
 {
@@ -287,6 +288,7 @@ public static class GameDelivery
     private static DeliveryResult WriteOne(string kind, string path, string json, ref string? delivered, bool force, string what)
     {
         string print = Fingerprint(json);
+        string? missingFolder = null;
 
         if (File.Exists(path))
         {
@@ -306,10 +308,32 @@ public static class GameDelivery
         }
         else if (Path.GetDirectoryName(path) is { Length: > 0 } directory && !Directory.Exists(directory))
         {
-            return new DeliveryResult(kind, path, DeliveryState.Blocked, $"폴더가 없다: {directory}");
+            // 프로젝트의 game/ 안이면 만든다 — 자리가 정해져 있다(이야기의 샷 모션은 game/story/<이야기>에 처음 쓰는 것일 수 있다).
+            if (!ProjectFolder.IsInGameFolder(path))
+            {
+                return new DeliveryResult(kind, path, DeliveryState.Blocked, $"폴더가 없다: {directory}");
+            }
+
+            missingFolder = directory;
         }
 
-        File.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(json));
+        try
+        {
+            if (missingFolder is not null)
+            {
+                Directory.CreateDirectory(missingFolder);
+            }
+
+            // 한 번에 바꿔 쓴다 — 켜 둔 플레이어가 쓰다 만 파일을 읽지 않게.
+            AtomicFile.WriteAllText(path, json);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // 이 파일만 막힌 것으로 둔다 — 다른 게임 파일은 이어 쓰고, 이미 쓴 것의 지문은 자리 파일에 남는다(남지 않으면 다음 저장이 제가 쓴 파일을 "바깥에서 바뀌었다"고 본다).
+            return new DeliveryResult(kind, path, DeliveryState.Blocked,
+                $"바꿔 쓰지 못했다 — 게임 파일은 옛것 그대로다. 다른 프로그램이 잡고 있었을 수 있다 — 다시 저장해 본다: {exception.Message}");
+        }
+
         delivered = print;
         return new DeliveryResult(kind, path, DeliveryState.Written, what);
     }
