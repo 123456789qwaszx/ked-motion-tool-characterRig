@@ -201,7 +201,8 @@ public partial class MainWindow : Window
     }
 
     /// <param name="settingsPath">설정 파일 자리 — 테스트가 임시 경로를 준다.</param>
-    internal MainWindow(string settingsPath)
+    /// <param name="startPath">켤 때 받은 열 것(명령줄의 저작본 경로) — 있으면 그것을 연 채 뜬다. 못 열면 상태 줄이 까닭을 말하고 빈 문서로 뜬다.</param>
+    internal MainWindow(string settingsPath, string? startPath = null)
     {
         _settingsPath = settingsPath;
         _settings = ToolSettings.Load(settingsPath);
@@ -314,6 +315,18 @@ public partial class MainWindow : Window
             }
         };
         AddHandler(KeyDownEvent, OnShellKeyDown, RoutingStrategies.Tunnel);
+
+        if (!string.IsNullOrWhiteSpace(startPath))
+        {
+            // 창이 뜬 뒤에 연다 — 「열기…」와 같은 길이다(최근 목록에 남고, 더 새 자동 저장이 있으면 묻는다 — 물음은 주인 창이 있어야 한다).
+            void OpenStartOnce(object? sender, EventArgs e)
+            {
+                Opened -= OpenStartOnce;
+                Guard("열기", () => OpenDocument(Path.GetFullPath(startPath)));
+            }
+
+            Opened += OpenStartOnce;
+        }
     }
 
     internal ToolSettings Settings => _settings;

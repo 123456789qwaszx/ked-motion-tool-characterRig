@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Mt.Authoring.Settings;
 
 namespace Mt.App;
 
@@ -17,9 +18,14 @@ public partial class App : Application
         // 테스트가 직접 MainWindow를 만든다.
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new MainWindow();
+            // 켤 때 받은 경로가 있으면 그 저작본을 연 채 뜬다(런처가 프로젝트의 저작본을 골라 열 때 — docs/PLAN-cleanup.md G5).
+            desktop.MainWindow = new MainWindow(ToolSettings.DefaultPath(), StartPath(desktop.Args)) { AsksBeforeDiscard = true };
         }
 
         base.OnFrameworkInitializationCompleted();
     }
+
+    /// <summary>명령줄에서 열 것을 고른다 — 이름 없는 첫 인자(<c>Mt.App.exe &lt;저작본&gt;</c>). 없으면 null. <c>--</c>로 시작하는 것은 건너뛴다.</summary>
+    internal static string? StartPath(IReadOnlyList<string>? arguments)
+        => arguments?.FirstOrDefault(argument => !string.IsNullOrWhiteSpace(argument) && !argument.StartsWith("--", StringComparison.Ordinal));
 }
