@@ -1,3 +1,5 @@
+using Mt.Authoring.Model;
+
 namespace Mt.Authoring.Delivery;
 
 /// <summary>그 저작본에 권하는 게임 파일의 자리 — 프로젝트 안의 정해진 곳에 든 저작본에만 있다. 권하지 않는 칸은 null.</summary>
@@ -44,6 +46,38 @@ public static class ProjectFolder
 
     /// <summary>더 읽는 모션(이야기의 샷 모션) — <c>game/</c> 아래 어디든, 이 끝이면 플레이어가 읽는다.</summary>
     public const string MoreMotionsSuffix = ".motions.json";
+
+    /// <summary>사람이 넣는 그림이 든 곳 — 플레이어가 읽는다(런타임 docs/PLAN_player.md §5.2).</summary>
+    public const string AssetsFolderName = "assets";
+
+    /// <summary><c>assets/</c> 안의 이모지 그림 — <c>&lt;키&gt;.png</c>.</summary>
+    public const string EmojiPicturesFolderName = "emojis";
+
+    /// <summary>
+    /// 그 저작본이 든 프로젝트의 이모지 그림 폴더(<c>&lt;프로젝트&gt;/assets/emojis</c>) — 프로젝트 밖이면 null(플레이어 P4 G6).
+    /// 프로젝트 안의 저작본은 이모지의 그림을 문서에 적힌 경로가 아니라 여기서 읽는다(<see cref="EmojiPictureIn"/>) — 플레이어가 그리는 그림과 같다.
+    /// 프로젝트 밖의 저작본은 전처럼 문서 기준 경로로 읽는다.
+    /// </summary>
+    public static string? EmojiPicturesOf(string documentPath)
+    {
+        ArgumentNullException.ThrowIfNull(documentPath);
+
+        return Path.GetDirectoryName(Path.GetFullPath(documentPath)) is { Length: > 0 } folder && Find(folder) is { } project
+            ? Path.Combine(project, AssetsFolderName, EmojiPicturesFolderName)
+            : null;
+    }
+
+    /// <summary>
+    /// 프로젝트의 이모지 그림 폴더에서 그 그림의 파일 — <c>&lt;폴더&gt;/&lt;키&gt;.png</c>. 키는 문서에 적힌 경로의 파일 이름이다
+    /// (<see cref="EmojiRigAsset.SpriteKeyOf"/> — 내보낸 <c>emojis.json</c>에 적히는 이름과 같다).
+    /// </summary>
+    public static string EmojiPictureIn(string emojiPictures, string image)
+    {
+        ArgumentNullException.ThrowIfNull(emojiPictures);
+        ArgumentNullException.ThrowIfNull(image);
+
+        return Path.Combine(emojiPictures, EmojiRigAsset.SpriteKeyOf(image) + ".png");
+    }
 
     /// <summary>그 폴더가 든 프로젝트 — 그 폴더에서 위로 올라가며 프로젝트 파일을 찾는다. 프로젝트 밖이면 null.</summary>
     public static string? Find(string folder)

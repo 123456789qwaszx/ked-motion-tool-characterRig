@@ -1,4 +1,5 @@
 using Ked.Presentation.Core;
+using Mt.Authoring.Delivery;
 using Mt.Authoring.Model;
 using Mt.Authoring.Rig;
 
@@ -38,8 +39,10 @@ public static class EmojiValidator
     /// 그림 파일이 그 경로에 없는 것 — 알림이다(막지 않는다: 게임은 파일 이름으로 그림을 찾고, 내보내기는 파일을 읽지 않는다).
     /// 경로는 문서 기준이라 문서가 놓인 폴더를 받는다. 파일로 만든 문서의 틀린 경로가 툴에서 열어 봐야만 드러났다.
     /// 있기는 한데 문서의 폴더 밖인 것(절대 경로 · <c>../</c>)도 알린다 — 화면에서 다른 곳의 그림을 고르면 그렇게 적힌다.
+    /// 프로젝트 안의 문서(<paramref name="projectEmojiPictures"/> — <see cref="ProjectFolder.EmojiPicturesOf"/>)는 적힌 경로가 아니라 프로젝트의
+    /// <c>assets/emojis/&lt;키&gt;.png</c>가 있는지를 본다 — 플레이어가 읽는 자리다. 그때는 문서의 폴더 밖이어도 알리지 않는다.
     /// </summary>
-    public static IReadOnlyList<EmojiProblem> MissingImages(MotionDocument document, string documentDirectory)
+    public static IReadOnlyList<EmojiProblem> MissingImages(MotionDocument document, string documentDirectory, string? projectEmojiPictures = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(documentDirectory);
@@ -51,6 +54,16 @@ public static class EmojiValidator
             {
                 foreach (string image in rig.Images.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct(StringComparer.Ordinal))
                 {
+                    if (projectEmojiPictures is not null)
+                    {
+                        if (!File.Exists(ProjectFolder.EmojiPictureIn(projectEmojiPictures, image)))
+                        {
+                            problems.Add(new EmojiProblem(emoji.Name, $"그림 '{rig.Name}'의 그림이 프로젝트에 없다: assets/emojis/{EmojiRigAsset.SpriteKeyOf(image)}.png — 플레이어에서도 보이지 않는다. 툴에서는 자리표시로 보인다", Blocking: false));
+                        }
+
+                        continue;
+                    }
+
                     string full = Path.IsPathRooted(image) ? image : Path.Combine(documentDirectory, image);
 
                     if (!File.Exists(full))

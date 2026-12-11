@@ -204,6 +204,16 @@ Mt.App.exe <저작본의 경로>
 - 못 열면 상태 줄이 까닭을 말하고 빈 문서로 뜬다. 인자가 없으면 지금까지와 같다(빈 문서).
 - 지은 모습: `App.StartPath` → `MainWindow(settingsPath, startPath)`. 시험 `StartPathTests`. v0.2.0 뒤의 판에 든다.
 
+### G6 — 프로젝트의 이모지 그림을 읽는다 (플레이어 계획 P4의 G6, 2026-12-11)
+
+플레이어가 그림을 프로젝트의 `assets/`에서 읽게 됐다(런타임 `docs/PLAN_player.md` §5.2). 이모지 그림은 `assets/emojis/<이름>.png`이고, 이름은 저작본에 적힌 경로의 파일 이름이다(내보낸 `emojis.json`의 그림 이름).
+
+- **정한 것(총괄 12-11 — 프로젝트 문서 `claude/결정-플레이어-P4-1211.md` G6)**: 저작본이 프로젝트 안에 있으면 미리보기 그림을 `<프로젝트>/assets/emojis/`에서 읽는다. 밖의 저작본은 지금처럼. 견본의 `motions/art/` 사본은 이때 걷는다.
+- **지은 것**: `ProjectFolder.EmojiPicturesOf` · `EmojiPictureIn` — 프로젝트 안이면 어디든(샷 저작본도). 화면의 그림(`DocumentSession.EmojiImageFileOf` — 전의 `ExistingFileOf`를 바꿨다)과 그림이 없다는 알림(`EmojiValidator.MissingImages`의 셋째 인자 — 화면 · `mt validate`)이 그 자리를 본다. 프로젝트 안에서는 `../`로 나간 경로를 알리지 않는다 — 플레이어의 자리다.
+- 견본의 저작본은 경로를 `../assets/emojis/<이름>.png`로 고쳤다(런타임 저장소). 내보낸 게임 파일은 바뀌지 않는다(이름이 같다).
+- **하지 않은 것**: 다른 곳의 PNG를 고르면 `assets/emojis/`로 복사해 주기(D5의 나머지와 같은 까닭) · 그림 파일이 바뀌면 다시 읽기.
+- 시험: `ProjectFolderTests` · `ShapeProblemsTests`(프로젝트 안의 문서).
+
 ### 고치지 않은 것 — 까닭
 
 | # | 불편 | 까닭 |

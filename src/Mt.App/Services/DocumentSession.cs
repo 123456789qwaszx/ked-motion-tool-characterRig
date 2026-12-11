@@ -181,15 +181,24 @@ public sealed class DocumentSession
 
             return DocumentPath is null
                 ? problems
-                : problems.Concat(EmojiValidator.MissingImages(Editor.Document, Path.GetDirectoryName(Path.GetFullPath(DocumentPath)) ?? ".")).ToList();
+                : problems.Concat(EmojiValidator.MissingImages(Editor.Document, Path.GetDirectoryName(Path.GetFullPath(DocumentPath)) ?? ".",
+                    ProjectFolder.EmojiPicturesOf(DocumentPath))).ToList();
         }
     }
 
-    /// <summary>문서 기준 경로 → 절대 경로(그림 파일을 읽을 때). 파일이 없으면 null.</summary>
-    public string? ExistingFileOf(string documentPath)
+    /// <summary>
+    /// 이모지의 그림(문서에 적힌 경로) → 읽을 파일. 파일이 없으면 null.
+    /// 프로젝트 안의 저작본은 프로젝트의 <c>assets/emojis/&lt;키&gt;.png</c>(플레이어가 그리는 그림 — <see cref="ProjectFolder.EmojiPicturesOf"/>),
+    /// 밖의 저작본은 문서 기준 경로다.
+    /// </summary>
+    public string? EmojiImageFileOf(string image)
     {
-        ArgumentNullException.ThrowIfNull(documentPath);
-        string resolved = ResolveFromDocument(documentPath);
+        ArgumentNullException.ThrowIfNull(image);
+
+        string resolved = DocumentPath is not null && ProjectFolder.EmojiPicturesOf(DocumentPath) is { } pictures
+            ? ProjectFolder.EmojiPictureIn(pictures, image)
+            : ResolveFromDocument(image);
+
         return File.Exists(resolved) ? resolved : null;
     }
 

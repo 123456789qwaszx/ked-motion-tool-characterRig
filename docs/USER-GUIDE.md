@@ -432,6 +432,7 @@ dotnet run --project src/Mt.App/Mt.App.csproj
 - 설정 파일: `%APPDATA%\ked-motion-tool-characterRig\settings.json`.
 - **자동 저장**: 문서 옆 `<이름>.autosave.motion-authoring.json`(기본 5분, 바뀐 것이 있을 때만). 원래 파일은 건드리지 않는다. 저장하거나, 묻는 창에서 **저장하지 않고 계속**을 고르면 지운다(git에는 뜨지 않는다 — `.gitignore`). 저장하지 못하고 끝났으면 남아서, 다음에 그 문서를 열 때 **되살릴지** 묻는다 — 되살리기(저장하지 않은 상태로 열린다) · 자동 저장본 지우기 · 나중에.
 - 이모지의 그림은 **문서 기준의 경로**로 적힌다 — 저작본과 그림을 같이 옮긴다. 게임은 그림을 파일 이름으로 찾는다.
+- **프로젝트 안의 저작본**(위로 올라가며 `ked-project.json`이 있는 폴더)은 이모지의 그림을 적힌 경로가 아니라 **프로젝트의 `assets/emojis/<이름>.png`**에서 읽는다 — 플레이어가 그리는 그림과 같다. 그 자리에 없으면 문제 칸이 알린다. 새 그림은 `assets/emojis/`에 넣고 거기서 고른다.
 - 창 없이 확인 · 내보내기: `mt`(`AUTHORING-FILES.md` §2).
 
 ## 18. 막혔을 때

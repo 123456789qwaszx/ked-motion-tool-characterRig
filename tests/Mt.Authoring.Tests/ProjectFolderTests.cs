@@ -67,4 +67,19 @@ public sealed class ProjectFolderTests : IDisposable
         Assert.False(ProjectFolder.IsInGameFolder(Path.Combine(_project, "motions", "motions.json")));
         Assert.False(ProjectFolder.IsInGameFolder(Path.Combine(_directory, "game", "motions.json")));
     }
+
+    [Fact]
+    public void 프로젝트_안의_저작본은_이모지_그림을_assets_emojis에서_찾는다()
+    {
+        string pictures = ProjectFolder.EmojiPicturesOf(Path.Combine(_project, "motions", "cards.motion-authoring.json"))!;
+        Assert.Equal(Path.Combine(_project, "assets", "emojis"), pictures);
+
+        // 프로젝트 안이면 어디든 — 이야기의 샷 저작본도 같은 폴더다. 프로젝트 밖은 없다(전처럼 문서 기준 경로).
+        Assert.Equal(pictures, ProjectFolder.EmojiPicturesOf(Path.Combine(_project, "stories", "s1", "shots", "a.motion-authoring.json")));
+        Assert.Null(ProjectFolder.EmojiPicturesOf(Path.Combine(_directory, "loose.motion-authoring.json")));
+
+        // 키는 적힌 경로의 파일 이름이다 — 적힌 폴더는 보지 않는다(내보낸 emojis.json의 그림 이름과 같다).
+        Assert.Equal(Path.Combine(pictures, "star.png"), ProjectFolder.EmojiPictureIn(pictures, "art/star.png"));
+        Assert.Equal(Path.Combine(pictures, "star.png"), ProjectFolder.EmojiPictureIn(pictures, "../assets/emojis/star.png"));
+    }
 }

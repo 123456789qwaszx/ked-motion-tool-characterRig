@@ -1229,7 +1229,7 @@ public partial class MainWindow
         _timeSlider.Marks = marks;
     }
 
-    /// <summary>이모지의 그림들을 뷰포트에 싣는다 — 문서 기준 경로, 못 읽으면 자리표시.</summary>
+    /// <summary>이모지의 그림들을 뷰포트에 싣는다 — 프로젝트 안이면 그 <c>assets/emojis/</c>에서, 밖이면 문서 기준 경로. 못 읽으면 자리표시.</summary>
     private void LoadEmojiImages()
     {
         _emojiImageSet = string.Join("\n", _session.Editor.Document.Emojis.SelectMany(e => e.Rigs).SelectMany(r => r.Images).Distinct(StringComparer.Ordinal));
@@ -1242,7 +1242,7 @@ public partial class MainWindow
 
             try
             {
-                if (_session.ExistingFileOf(image) is { } path)
+                if (_session.EmojiImageFileOf(image) is { } path)
                 {
                     bitmap = new Bitmap(path);
                 }

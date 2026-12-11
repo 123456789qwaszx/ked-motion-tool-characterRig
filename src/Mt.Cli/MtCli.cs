@@ -202,7 +202,7 @@ public static partial class MtCli
             problems.Add(new JsonObject { ["kind"] = "document", ["name"] = key, ["message"] = $"모르는 키 '{key}' — 읽지 않았다(오타인가?)", ["blocking"] = false });
         }
 
-        foreach (EmojiProblem p in EmojiValidator.MissingImages(document, directory))
+        foreach (EmojiProblem p in EmojiValidator.MissingImages(document, directory, ProjectFolder.EmojiPicturesOf(path)))
         {
             problems.Add(new JsonObject { ["kind"] = "emoji", ["name"] = p.EmojiName, ["message"] = p.Message, ["blocking"] = p.Blocking });
         }

@@ -1,4 +1,5 @@
 using Ked.Presentation.Core;
+using Mt.Authoring.Delivery;
 using Mt.Authoring.Model;
 using Mt.Authoring.Serialization;
 using Mt.Authoring.Validation;
@@ -146,6 +147,40 @@ public class ShapeProblemsTests
             Assert.All(notices, n => Assert.False(n.Blocking));
             Assert.All(notices, n => Assert.Contains("문서의 폴더 밖에 있다", n.Message, StringComparison.Ordinal));
             Assert.DoesNotContain(notices, n => n.Message.Contains("'inside'", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void 프로젝트_안의_문서는_assets_emojis에_그림이_있는지를_본다()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ked-motion-tool-tests", $"project-images-{Guid.NewGuid():N}");
+        string motions = Path.Combine(root, "motions");
+        string pictures = Path.Combine(root, "assets", "emojis");
+        Directory.CreateDirectory(motions);
+        Directory.CreateDirectory(pictures);
+        File.WriteAllText(Path.Combine(root, ProjectFolder.FileName), "{}");
+        File.WriteAllBytes(Path.Combine(pictures, "here.png"), new byte[] { 0 });
+
+        try
+        {
+            var document = new MotionDocument();
+            var editor = new Mt.Authoring.Editing.MotionEditor(document);
+            editor.AddEmoji("e");
+            editor.AddEmojiRig("e", "relative", new[] { "../assets/emojis/here.png" });   // 문서의 폴더 밖이지만 플레이어의 자리다 — 알리지 않는다
+            editor.AddEmojiRig("e", "byname", new[] { "art/here.png" });                   // 적힌 폴더가 아니라 이름으로 찾는다
+            editor.AddEmojiRig("e", "missing", new[] { "art/gone.png" });
+
+            string? project = ProjectFolder.EmojiPicturesOf(Path.Combine(motions, "cards.motion-authoring.json"));
+            Assert.Equal(pictures, project);
+
+            EmojiProblem notice = Assert.Single(EmojiValidator.MissingImages(document, motions, project));
+            Assert.False(notice.Blocking);
+            Assert.Contains("'missing'", notice.Message, StringComparison.Ordinal);
+            Assert.Contains("assets/emojis/gone.png", notice.Message, StringComparison.Ordinal);
         }
         finally
         {
