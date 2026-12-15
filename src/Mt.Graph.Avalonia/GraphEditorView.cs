@@ -1181,28 +1181,7 @@ public sealed class GraphEditorView : Control
 
     private void SelectByTime(IEnumerable<(CurveRef Curve, float T)> targets)
     {
-        MotionAsset? motion = Motion;
-        var next = new List<KeyRef>();
-
-        if (motion is not null)
-        {
-            foreach ((CurveRef curveRef, float t) in targets)
-            {
-                if (curveRef.Resolve(motion) is not { } curve)
-                {
-                    continue;
-                }
-
-                int index = curve.Keys.FindIndex(k => Math.Abs(k.T - t) <= MotionRules.Tolerance);
-
-                if (index >= 0)
-                {
-                    next.Add(new KeyRef(curveRef, index));
-                }
-            }
-        }
-
-        _selection.Set(next);
+        _selection.SetByTime(Motion, targets);
         InvalidateVisual();
     }
 

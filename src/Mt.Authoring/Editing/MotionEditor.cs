@@ -574,38 +574,7 @@ public sealed partial class MotionEditor : IGraphEditor
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(values);
-        MotionAsset motion = Require(name);
-
-        if (values.Count == 0)
-        {
-            return new List<KeyRef>();
-        }
-
-        var result = new List<KeyRef>();
-
-        Mutate(MotionChangeKind.Keys, () =>
-        {
-            ChannelAsset? channel = motion.FindChannel(node, kind);
-
-            if (channel is null)
-            {
-                channel = new ChannelAsset { Node = node, Kind = kind };
-                motion.Channels.Add(channel);
-            }
-
-            foreach ((Axis axis, float value) in values)
-            {
-                ComponentCurve curve = channel.Get(axis) ?? new ComponentCurve();
-                curve.Keys.RemoveAll(k => Math.Abs(k.T - time) <= MotionRules.Tolerance);
-                curve.Keys.Add(new KeyAsset { T = time, V = value, Tangent = tangent });
-                curve.Keys.Sort((a, b) => a.T.CompareTo(b.T));
-                TangentMath.Recompute(curve.Keys);
-                channel.Set(axis, curve);
-                result.Add(new KeyRef(new CurveRef(node, kind, axis), curve.Keys.FindIndex(k => Math.Abs(k.T - time) <= MotionRules.Tolerance)));
-            }
-        });
-
-        return result;
+        return KeyPose(name, time, [(node, kind, values)], tangent);
     }
 
     /// <summary>
@@ -644,7 +613,7 @@ public sealed partial class MotionEditor : IGraphEditor
                     curve.Keys.Sort((a, b) => a.T.CompareTo(b.T));
                     TangentMath.Recompute(curve.Keys);
                     channel.Set(axis, curve);
-                    result.Add(new KeyRef(new CurveRef(node, kind, axis), curve.Keys.FindIndex(k => Math.Abs(k.T - time) <= MotionRules.Tolerance)));
+                    result.Add(new KeyRef(new CurveRef(node, kind, axis), KeyOps.IndexAt(curve.Keys, time)));
                 }
             }
         });
@@ -869,11 +838,10 @@ public sealed partial class MotionEditor : IGraphEditor
                     continue;
                 }
 
-                KeyAsset? existing = curve.Keys.FirstOrDefault(k => Math.Abs(k.T - time) <= MotionRules.Tolerance);
-
-                if (existing is not null)
+                int index = KeyOps.IndexAt(curve.Keys, time);
+                if (index >= 0)
                 {
-                    existing.V = value;
+                    curve.Keys[index].V = value;
                 }
                 else
                 {

@@ -185,7 +185,7 @@ public static class MotionKeyEdits
 
                 foreach (float t in pastedTimes)
                 {
-                    int index = curve.Keys.FindIndex(k => Math.Abs(k.T - t) <= MotionRules.Tolerance);
+                    int index = KeyOps.IndexAt(curve.Keys, t);
 
                     if (index >= 0)
                     {

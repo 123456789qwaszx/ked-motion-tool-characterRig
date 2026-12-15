@@ -12,6 +12,22 @@ namespace Mt.Authoring.Graph;
 /// </summary>
 public static class KeyOps
 {
+    /// <summary>시각순으로 확정된 목록에서 허용 오차 안의 첫 키를 찾는다. 없으면 -1.</summary>
+    public static int IndexAt(IReadOnlyList<KeyAsset> keys, float time)
+    {
+        // 기존 선형 검색과 같은 float 뺄셈으로 경계를 판정한다. 두 키가 모두 가까우면 앞쪽을 택한다.
+        int low = 0, high = keys.Count;
+        while (low < high)
+        {
+            int mid = low + (high - low) / 2;
+            float t = keys[mid].T;
+            if (float.IsNaN(t) || time - t > MotionRules.Tolerance) low = mid + 1;
+            else high = mid;
+        }
+
+        return low < keys.Count && Math.Abs(keys[low].T - time) <= MotionRules.Tolerance ? low : -1;
+    }
+
     /// <summary>
     /// 곡선 위의 값·접선으로 키를 끼운 목록(마야 Insert Key — 모양이 안 변한다). 같은 시각에 키가 있으면 그 키를 대신한다.
     /// <paramref name="newKeyTangent"/>를 주면 그 모드로(키가 없던 커브의 첫 키도 그 모드). null이면 접선을 지키는 free.

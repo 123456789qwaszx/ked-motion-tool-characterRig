@@ -174,8 +174,7 @@ public partial class MainWindow
                 throw new InvalidOperationException("잠금 또는 모션 범위를 확인하세요.");
             var moved = _session.Editor.MoveKeys(m.Name, keys, (float)delta);
             if (moved.Count == 0) throw new InvalidOperationException("같은 축에 키가 겹쳐 이동하지 않았습니다.");
-            _selection.Set(moved.Select(x => new KeyRef(x.Curve,
-                x.Curve.Resolve(m)!.Keys.FindIndex(k => Math.Abs(k.T - x.T) <= MotionRules.Tolerance))).Where(k => k.Index >= 0));
+            _selection.SetByTime(m, moved);
         });
         RefreshKeyInspector();
     }

@@ -77,6 +77,28 @@ public sealed class KeySelection : IReadOnlyCollection<KeyRef>
         Raise();
     }
 
+    /// <summary>편집으로 인덱스가 바뀐 키를 새 시각으로 한 번에 다시 선택한다.</summary>
+    public void SetByTime(MotionAsset? motion, IEnumerable<(CurveRef Curve, float T)> targets)
+    {
+        if (motion is null)
+        {
+            Clear();
+            return;
+        }
+
+        IEnumerable<KeyRef> Resolve()
+        {
+            foreach (var (curve, time) in targets)
+            {
+                if (curve.Resolve(motion) is not { } component) continue;
+                int index = KeyOps.IndexAt(component.Keys, time);
+                if (index >= 0) yield return new KeyRef(curve, index);
+            }
+        }
+
+        Set(Resolve());
+    }
+
     public void AddRange(IEnumerable<KeyRef> keys)
     {
         ArgumentNullException.ThrowIfNull(keys);

@@ -82,6 +82,46 @@ public sealed class LargeMotionTests
     }
 
     [Fact]
+    public void ReselectDenseCurve() => HeadlessUi.Run(() =>
+    {
+        const int count = 12000;
+        var motion = new MotionAsset { Name = "many", Duration = 500, Rig = "character" };
+        var axis = new CurveRef("body", ChannelKind.Position, Axis.Y);
+        var curve = new ComponentCurve();
+        motion.Channels.Add(new ChannelAsset { Node = axis.Node, Kind = axis.Kind, Y = curve });
+        var targets = new List<(CurveRef, float)>(count);
+        for (int i = 0; i < count; i++)
+        {
+            curve.Keys.Add(TestDocuments.Key(i / 30f, 1));
+            targets.Add((axis, i / 30f));
+        }
+        var graph = new GraphEditorView();
+        graph.Measure(new Size(1280, 500));
+        graph.Arrange(new Rect(0, 0, 1280, 500));
+        graph.Bind(new MotionEditor(new MotionDocument { Motions = [motion] }), motion.Name);
+        void Reselect() => graph.Selection.SetByTime(motion, targets);
+        Reselect();
+        Assert.Equal(count, graph.Selection.Count);
+        Assert.All(graph.Selection, key => Assert.Equal(key.Index / 30f, key.Resolve(motion)!.T));
+
+        if (Environment.GetEnvironmentVariable("MT_RESELECT") is not { } output) return;
+        graph.Selection.Clear();
+        Reselect(); // 두 번째 예열
+        var samples = new List<double>();
+        for (int i = 0; i < 7; i++)
+        {
+            graph.Selection.Clear();
+            long start = Stopwatch.GetTimestamp();
+            Reselect();
+            samples.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            Assert.Equal(count, graph.Selection.Count);
+        }
+
+        samples.Sort();
+        File.WriteAllText(output, FormattableString.Invariant($"reselect-12000 median={samples[3]:F3} ms"));
+    });
+
+    [Fact]
     public void LargeMotionRoundTrip() => HeadlessUi.Run(() =>
     {
         var editor = Create();
