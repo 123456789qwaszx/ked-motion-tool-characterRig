@@ -2,6 +2,8 @@
 
 [프로젝트 구조와 이벤트 순서](ARCHITECTURE.md) · [인수인계](HANDOFF.md) · [성능 측정](PERFORMANCE.md) · [사용법](USER-GUIDE.md)
 
+[애니메이터 작업 흐름 검증](QA-ANIMATOR.md)에서 M08 이후 확인한 복구·삭제·키 선택 문제와 재현 절차를 확인한다.
+
 ## 1. 빌드 · 테스트 · CI
 
 저장소 루트에서 실행한다. `global.json`은 .NET SDK 10.0.100과 `latestFeature`를 지정한다. 의존성 버전은 `Directory.Packages.props`, 경고를 오류로 처리하는 설정은 `Directory.Build.props`에 있다. 런타임에서 가져온 Core는 .NET Standard 2.1과 C# 9를 사용한다.
