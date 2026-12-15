@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Ked.Presentation.Core;
+using Mt.App.Views;
 using Mt.Authoring.Editing;
 using Mt.Authoring.Graph;
 using Mt.Authoring.Model;
@@ -105,7 +106,8 @@ public partial class MainWindow
                         }
                     }
 
-                    string text = value is null ? "" : F(value.Value);
+                    box.Tag = value;
+                    string text = value is null ? "" : value.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
                     if (!box.IsFocused && box.Text != text)
                     {
@@ -115,19 +117,21 @@ public partial class MainWindow
                     bool keyedHere = false;
                     bool keyed = false;
                     bool pending = false;
+                    bool active = false;
 
                     if (has && c is not null)
                     {
                         foreach (CurveRef curve in ControllerCurves(c, axis))
                         {
                             ComponentCurve? component = motion?.FindChannel(curve.Node, curve.Kind)?.Get(curve.Axis);
+                            active |= _dope.ActiveCurves.Contains(curve);
                             keyed |= component is not null;
                             keyedHere |= component?.Keys.Any(k => Math.Abs(k.T - time) <= MotionRules.Tolerance) == true;
                             pending |= _viewport.IsPending(curve.Node, curve.Kind, curve.Axis);
                         }
                     }
 
-                    row.Background = pending ? ChannelBoxPending : keyedHere ? ChannelBoxKeyedHere : keyed ? ChannelBoxKeyed : Brushes.Transparent;
+                    UpdateChannelState(row, keyedHere, keyed, pending, active);
                 }
 
                 return;
@@ -143,7 +147,8 @@ public partial class MainWindow
             {
                 float? value = hasNode ? _viewport.ComponentValue(pose, node!, kind, axis) : null;
                 box.IsEnabled = value is not null && motion is not null;
-                string text = value is null ? "" : F(value.Value);
+                box.Tag = value;
+                string text = value is null ? "" : value.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
                 if (!box.IsFocused && box.Text != text)
                 {
@@ -153,7 +158,8 @@ public partial class MainWindow
                 ComponentCurve? curve = hasNode && motion is not null ? motion.FindChannel(node!, kind)?.Get(axis) : null;
                 bool keyedHere = curve?.Keys.Any(k => Math.Abs(k.T - time) <= MotionRules.Tolerance) == true;
                 bool pending = hasNode && _viewport.IsPending(node!, kind, axis);
-                row.Background = pending ? ChannelBoxPending : keyedHere ? ChannelBoxKeyedHere : curve is not null ? ChannelBoxKeyed : Brushes.Transparent;
+                UpdateChannelState(row, keyedHere, curve is not null, pending,
+                    hasNode && _dope.ActiveCurves.Contains(new CurveRef(node!, kind, axis)));
             }
         }
         finally
@@ -241,7 +247,7 @@ public partial class MainWindow
                     }
 
                     string unit = c.Unit.Length == 0 ? "" : $" ({c.Unit})";
-                    (Border row, TextBox box) = ChannelBoxRow(c.AttributeLabel(axis), (c.Note ?? "") + unit + $"\n{c.Node} {ChannelKindLabel.Of(c.Kind)} {axis.ToString().ToLowerInvariant()}", slider,
+                    (Border row, TextBox box) = ChannelBoxRow(c.Bake == ControllerBake.DepthLevel ? c.Label : c.EditLabel(axis), (c.Note ?? "") + unit + $"\n{c.Node} {ChannelKindLabel.Of(c.Kind)} {axis.ToString().ToLowerInvariant()}", slider,
                         text => CommitController(captured, capturedAxis, text),
                         () => KeyController(captured, capturedAxis),
                         additive =>
@@ -292,11 +298,24 @@ public partial class MainWindow
         RefreshChannelBox();
     }
 
+    private static void UpdateChannelState(Border row, bool here, bool keyed, bool pending, bool active)
+    {
+        row.BorderBrush = active ? EditorMarkers.Accent : Brushes.Transparent;
+        row.Background = pending ? ChannelBoxPending : here ? ChannelBoxKeyedHere : keyed ? ChannelBoxKeyed : Brushes.Transparent;
+        if (row.Tag is not Button button) return;
+        string symbol = pending ? "●" : here ? "◆" : keyed ? "◇" : "+";
+        if (Equals(button.Content, symbol)) return;
+        button.Content = symbol;
+        button.Foreground = pending ? Brushes.Orange : Brushes.WhiteSmoke;
+        string state = pending ? "미확정" : here ? "현재 시각에 키 있음" : keyed ? "다른 시각에 키 있음" : "키 없음";
+        ToolTip.SetTip(button, $"{state} · 지금 값으로 현재 시각에 키");
+    }
+
     /// <summary>채널 박스 한 줄: 이름(클릭 = 그 커브를 그래프에) · 값 칸 · ●. <paramref name="extra"/>는 칸 왼쪽(깊이 슬라이더).</summary>
     private (Border Row, TextBox Box) ChannelBoxRow(string label, string? tip, Control? extra, Action<string> commit, Action key, Action<bool> showCurves)
     {
         var box = new TextBox { FontSize = 11, MinWidth = 70, MinHeight = 22, Padding = new Avalonia.Thickness(4, 1), IsEnabled = false };
-        var title = new TextBlock { Text = label, FontSize = 11, Width = 76, VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand) };
+        var title = new TextBlock { Text = label, FontSize = 11, Width = 94, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand) };
 
         if (!string.IsNullOrWhiteSpace(tip))
         {
@@ -308,7 +327,7 @@ public partial class MainWindow
             showCurves(e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control));
             e.Handled = true;
         };
-        Button keyButton = SmallButton("●", (_, _) => key());
+        Button keyButton = SmallButton("", (_, _) => key());
         ToolTip.SetTip(keyButton, "이 성분을 지금 값으로 지금 시각에 키(마야 Key Selected)");
         var inner = new DockPanel();
         DockPanel.SetDock(title, Dock.Left);
@@ -337,8 +356,15 @@ public partial class MainWindow
 
             inner.Children.Add(box);
         }
-        var row = new Border { Padding = new Avalonia.Thickness(2, 1), Child = inner };
+        var row = new Border { Padding = new Avalonia.Thickness(2, 1), Child = inner, Tag = keyButton,
+            BorderThickness = new Avalonia.Thickness(3, 0, 0, 0) };
+        // OnCommit이 처음 값을 기록하기 전에만 전체 정밀도를 펼친다.
+        box.GotFocus += (_, _) =>
+        {
+            if (box.Tag is float value) box.Text = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        };
         OnCommit(box, commit);
+        box.LostFocus += (_, _) => RefreshChannelBox();
         _channelBoxPanel.Children.Add(row);
         return (row, box);
     }
@@ -492,21 +518,10 @@ public partial class MainWindow
     {
         var panel = new StackPanel { Spacing = 4, Margin = new Avalonia.Thickness(0, 6, 0, 0) };
         panel.Children.Add(_channelBoxTitle);
-        ToolTip.SetTip(_channelBoxTitle, "고른 오브젝트의 컨트롤러(자리·깊이·연기 — 리거의 표 presets/controllers.json). 표가 없는 리그는 고른 노드의 Translate·Rotate·Scale. 칸에 값을 넣으면(+=·-=·*=·/= 는 지금 값에 상대) 매니퓰레이터를 놓은 것과 같다: Auto Key거나 그 시각에 키가 있으면 키, 아니면 키 없는 포즈(S로 키·Esc로 버림). 묶음 제목 클릭 = 접기/펼치기 · 글자 클릭 = 그 커브를 그래프에(Shift/Ctrl: 더하기) · ● = 이 성분을 지금 키");
+        ToolTip.SetTip(_channelBoxTitle, "고른 오브젝트의 컨트롤러(자리·깊이·연기 — 리거의 표 presets/controllers.json). 표가 없는 리그는 고른 노드의 Translate·Rotate·Scale. 칸에 값을 넣으면(+=·-=·*=·/= 는 지금 값에 상대) 매니퓰레이터를 놓은 것과 같다: Auto Key거나 그 시각에 키가 있으면 키, 아니면 키 없는 포즈(S로 키·Esc로 버림). 묶음 제목 클릭 = 접기/펼치기 · 글자 클릭 = 그 커브를 그래프에(Shift/Ctrl: 더하기) · 값 옆 버튼으로 이 성분을 지금 키");
         panel.Children.Add(_channelBoxPanel);
         panel.Children.Add(_pendingText);
 
-        _autoKeyToggle.IsCheckedChanged += (_, _) =>
-        {
-            _viewport.AutoKey = _autoKeyToggle.IsChecked == true;
-            _autoKeyToggle.Foreground = _viewport.AutoKey ? AutoKeyOnBrush : null;
-
-            if (!_refreshing)
-            {
-                _settings.AutoKey = _viewport.AutoKey;
-            }
-        };
-        ToolTip.SetTip(_autoKeyToggle, "Auto Key — 매니퓰레이터를 놓거나 채널 박스에 값을 넣는 순간 키가 들어간다(마야 빨간 키). 꺼져 있으면 키 없는 포즈 → S");
         _viewport.PendingChanged += (_, _) =>
         {
             RefreshPending();

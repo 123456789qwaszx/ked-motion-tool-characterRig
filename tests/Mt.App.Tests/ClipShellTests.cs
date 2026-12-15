@@ -686,6 +686,7 @@ public class ClipShellTests
                 // 블록 안(클립 0.8초 = nod의 0.3초): 그 시각에 키가 있으니 값 입력이 곧 키다 — nod의 0.3초 키가 바뀐다.
                 window.Viewport.ScrubTo(0.8);
                 Assert.Equal("nod", window.Viewport.EditMotion?.Name);
+                Assert.Equal("클립 24f · nod 9f", window.PoseTitle);
                 window.Viewport.SetComponent(MoveY, ChannelKind.Position, Axis.Y, -30f);
                 Assert.Equal(revision + 1, editor.Revision);
                 Assert.Equal(new[] { (0f, 0f), (0.3f, -30f), (0.6f, 0f) }, editor.Document.Find("nod")!.Channels[0].Y!.Keys.Select(k => (k.T, k.V)));

@@ -71,7 +71,7 @@ public partial class MainWindow : Window
     private readonly TextBox _animEnd = new() { Width = 56, FontSize = 11 };
     private readonly TimeSliderView _timeSlider = new();
     private readonly RangeSliderView _rangeSlider = new();
-    private readonly ToggleButton _autoKeyToggle = new() { Content = "● Auto Key", FontSize = 10, Padding = new Avalonia.Thickness(6, 2) };
+
     private static readonly IBrush AutoKeyOnBrush = new SolidColorBrush(Color.FromRgb(0xE8, 0x3C, 0x3C));
     private bool _syncingTime;
 
@@ -213,6 +213,7 @@ public partial class MainWindow : Window
         BuildToolbar();
         BuildLeft();
         BuildRight();
+        _graph.ComponentLabel = curve => _dope.Controllers?.EditLabel(curve) ?? $"{ChannelKindLabel.Of(curve.Kind)} {curve.Axis}";
         _graph.Selection = _selection;
         _dope.Selection = _selection;
         _viewport.Selection = _selection;
@@ -227,6 +228,7 @@ public partial class MainWindow : Window
         _rangeSlider.Viewport = _viewport;
         _flags.Changed += (_, _) => RefreshChannels();
         GraphHost.Child = BuildCenter();
+        SetupTimeAxes();
         ApplyLayout();
 
         _session.DocumentReplaced += (_, _) =>
@@ -261,11 +263,8 @@ public partial class MainWindow : Window
             _graph.CurrentTime = _dope.CurrentTime;
             ScrubViewportFromGraph(_dope.CurrentTime);
         });
-        _graph.CurvesChanged += (_, _) =>
-        {
-            RefreshChannels();
-            RefreshSelectedNode();
-        };
+        _graph.CurvesChanged += (_, _) => RefreshSelectedNode();
+        _graph.CurveFocusChanged += (_, _) => RefreshSelectedNode();
         _viewport.TimeChanged += (_, _) =>
         {
             // 반복하는 블록은 바퀴가 넘어갈 때 시각 차가 바뀐다 — 그래프의 시각이 모션 길이 안에서 다시 돈다.
@@ -285,8 +284,15 @@ public partial class MainWindow : Window
                 _dope.CurrentTime = graphTime;
             });
             RefreshChannelBox();
+            RefreshViewportHeader();
         };
-        _viewport.PlayStateChanged += (_, _) => _playButton.Content = _viewport.IsPlaying ? "❚❚" : "▶";
+        _viewport.PlayStateChanged += (_, _) =>
+        {
+            _playButton.Content = _viewport.IsPlaying ? "❚❚" : "▶";
+            RefreshViewportHeader();
+            _viewport.InvalidateVisual();
+        };
+        _viewport.ObjectSelected += (_, _) => RefreshViewportHeader();
 
         OnDocumentReplaced();
         ApplySettings();
@@ -366,8 +372,8 @@ public partial class MainWindow : Window
 
     internal bool AutoKeyChecked
     {
-        get => _autoKeyToggle.IsChecked == true;
-        set => _autoKeyToggle.IsChecked = value;
+        get => _toolAutoKey.IsChecked == true;
+        set => _toolAutoKey.IsChecked = value;
     }
 
     internal string? SelectedMotion => _motionList.SelectedItem as string ?? _filteredSelection;
@@ -423,7 +429,7 @@ public partial class MainWindow : Window
         // 위: 뷰포트 + (이모지 모드의 수명의 띠) + 트랜스포트 + 레인지 줄(한 덩어리, 아래 줄들은 늘 제 높이) · 스플리터 · 아래: 그래프/도프 시트.
         // 스플리터는 덩어리와 탭의 별 높이만 바꾼다 — 레인지 줄이 늘어나지 않는다.
         var grid = new Grid { RowDefinitions = new RowDefinitions("3*,4,2*") };
-        grid.RowDefinitions[0].MinHeight = 200;
+        grid.RowDefinitions[0].MinHeight = SceneMinimum;
         grid.RowDefinitions[2].MinHeight = 160;
         _centerGrid = grid;
 
@@ -432,15 +438,12 @@ public partial class MainWindow : Window
         grid.Children.Add(scene);
 
         Grid.SetRow(_viewport, 0);
-        var surface = new DockPanel { ClipToBounds = true };
+        var surface = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), ClipToBounds = true };
         scene.Children.Add(surface);
-
-        // 좁은 창에서도 조작 도구가 무대와 겹치지 않게 위쪽에 별도 줄을 둔다.
-        Control tools = _manipulatorBar = ScrollAcross(BuildToolStrip());
-        tools.VerticalAlignment = VerticalAlignment.Top;
-        tools.HorizontalAlignment = HorizontalAlignment.Right;
-        DockPanel.SetDock(tools, Dock.Top);
-        surface.Children.Add(tools);
+        _viewport.ContextInHeader = true;
+        _manipulatorBar = BuildViewportHeader();
+        surface.Children.Add(_manipulatorBar);
+        Grid.SetRow(_viewport, 1);
         surface.Children.Add(_viewport);
 
         _playButton.Click += (_, _) => _viewport.TogglePlay();
@@ -469,7 +472,7 @@ public partial class MainWindow : Window
         };
         OnCommit(_rangeStart, text => Guard("재생 범위", () => { if (TimeText.TryParse(text, Display, out double v)) _viewport.SetRange(v, _viewport.Clock.RangeEnd); }));
         OnCommit(_rangeEnd, text => Guard("재생 범위", () => { if (TimeText.TryParse(text, Display, out double v)) _viewport.SetRange(_viewport.Clock.RangeStart, v); }));
-        _viewport.RangeChanged += (_, _) => RefreshTransport();
+        _viewport.RangeChanged += (_, _) => { RefreshTransport(); RefreshGuideOptions(); };
         // 마야 트랜스포트: [현재 프레임] ⏮ |◀ ◁ ◀ ▶ ▷ ▶| ⏭  — 타임 슬라이더가 나머지를 채운다.
         _playButton.Content = "▶";
         _playButton.FontSize = 10;
@@ -564,7 +567,6 @@ public partial class MainWindow : Window
                 _playSpeed,
                 _playStep,
                 new TextBlock { Text = "30 fps", FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 },
-                _autoKeyToggle,
             },
         };
         var rangeRow = new DockPanel { Margin = new Avalonia.Thickness(4, 2, 4, 2) };
@@ -576,8 +578,7 @@ public partial class MainWindow : Window
         scene.SizeChanged += (_, _) =>
         {
             bool wide = scene.Bounds.Width >= 610;
-            rangeRight.Children[^2].IsVisible = wide;
-            _autoKeyToggle.IsVisible = false;
+            rangeRight.Children[^1].IsVisible = wide;
             _playStep.IsVisible = wide;
             _playSpeed.IsVisible = scene.Bounds.Width >= 450;
             _rangeStart.Width = _rangeEnd.Width = _animEnd.Width = wide ? 56 : 42;
@@ -635,6 +636,7 @@ public partial class MainWindow : Window
         grid.Children.Add(splitter);
 
         var right = new DockPanel();
+        _graphColumn = right;
         Control toolbar = BuildGraphToolbar();
         DockPanel.SetDock(toolbar, Dock.Top);
         right.Children.Add(toolbar);
@@ -668,7 +670,14 @@ public partial class MainWindow : Window
         });
         ToolTip.SetTip(_bufferButton, "버퍼 커브 — 없으면 보이는 커브를 흐린 점선으로 찍어 두고(Ctrl+B), 있으면 찍어 둔 것과 지금을 바꾼다(Ctrl+Shift+B). 새로 찍으려면 먼저 지운다");
 
-        OnCommit(_keyValue, text => ApplyValueToSelectedKeys(text));
+        _keyValue.GotFocus += (_, _) =>
+        {
+            if (_graph.Selection.Count == 1 && _graph.Motion is { } motion &&
+                _graph.Selection.First().Resolve(motion) is { } key)
+                _keyValue.Text = key.V.ToString("R", CultureInfo.InvariantCulture);
+        };
+        OnCommit(_keyValue, ApplyValueToSelectedKeys);
+        _keyValue.LostFocus += (_, _) => RefreshKeyInspector();
         ToolTip.SetTip(_snap, "키 배치·이동 및 타임라인 탐색 시, 시간을 지정한 간격의 배수에 맞춥니다. 간격은 설정 창의 \"시간 스냅 간격\"");
         _valueSnap.IsCheckedChanged += (_, _) =>
         {
@@ -701,7 +710,6 @@ public partial class MainWindow : Window
         ToolTip.SetTip(_valueSnap, "끌 때 키 값을 정수로(마야 Snap Values)");
         ToolTip.SetTip(_softDrag, "부드럽게 끌기(B · 마야 Soft Selection) — 고른 키를 옮기면 같은 커브의 곁의 키(5프레임 안)가 값만 덜 따라온다. 프레임마다 찍힌 키의 한 대목을 통째로 올리고 내릴 때");
         ToolTip.SetTip(_regionButton, "리전 툴(토글) — 상자로 고르고, 안을 끌면 이동, 모서리를 끌면 그 축만 반대쪽 기준 스케일. 다시 누르면 선택 툴(Q)로");
-        _keyValue.Width = 64;
         ToolTip.SetTip(_keyValue, "선택 키의 값. 여러 키면 +=3 · *=2 식 상대 입력");
 
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Avalonia.Thickness(2, 2, 2, 4) };
@@ -716,12 +724,13 @@ public partial class MainWindow : Window
             }
         }
 
-        Add(Popup("탄젠트", SmallButton("∿  Auto", (_, _) => _graph.SetTangentMode(TangentMode.Auto)),
+        Button tangents = Popup("탄젠트", SmallButton("∿  Auto", (_, _) => _graph.SetTangentMode(TangentMode.Auto)),
             SmallButton("∿  Spline", (_, _) => _graph.SetTangentMode(TangentMode.Spline)),
             SmallButton("╱  Linear", (_, _) => _graph.SetTangentMode(TangentMode.Linear)),
             SmallButton("─  Flat", (_, _) => _graph.SetTangentMode(TangentMode.Flat)),
             SmallButton("⌒  Plateau", (_, _) => _graph.SetTangentMode(TangentMode.Plateau)), StepButton(),
-            SmallButton("끊기", (_, _) => _graph.SetBroken(true)), SmallButton("붙이기", (_, _) => _graph.SetBroken(false))));
+            SmallButton("끊기", (_, _) => _graph.SetBroken(true)), SmallButton("붙이기", (_, _) => _graph.SetBroken(false)));
+        Add(tangents);
         _stackGraph.IsChecked = _settings.StackEmojiGraph;
         _stackGraph.IsCheckedChanged += (_, _) =>
         {
@@ -731,22 +740,48 @@ public partial class MainWindow : Window
         };
         ToolTip.SetTip(_stackGraph, "곡선을 종류별 칸에 나눠 그린다 — 자리 · 크기 · 회전 · 투명도 · 그림이 한 칸씩, 칸마다 제 세로 눈금(값이 작은 곡선이 바닥에 깔리지 않는다). 칸의 눈금은 놓인 키에 저절로 맞는다. 끄면 한 눈금에 전부");
         _graph.LaneName = EmojiWords.Kind;
-        Add(Popup("곡선", SmallButton("재생 범위 맞춤", (_, _) => _graph.FitRange()), _bufferButton,
+        Button curves = Popup("곡선", SmallButton("재생 범위 맞춤", (_, _) => _graph.FitRange()), _bufferButton,
             SmallButton("버퍼 지우기", (_, _) => { _graph.ClearBuffer(); RefreshToolButtons(); }),
             _regionButton, _snap, _valueSnap, _softDrag,
             OnlyIn(WorkMode.Emoji, new StackPanel { Children = { _stackGraph } }),
-            Small("시작 전 / 끝 이후"), _preInfinity, _postInfinity));
-        _keyValue.Width = 54;
+            Small("시작 전 / 끝 이후"), _preInfinity, _postInfinity);
+        Add(curves);
+        var auxiliary = new StackPanel { Spacing = 4 };
+        Button more = Popup("더보기", auxiliary);
+        more.IsVisible = false;
+        Add(more);
+        _keyTime.MinWidth = _keyValue.MinWidth = 0;
+        _keyTime.Padding = _keyValue.Padding = new Avalonia.Thickness(4, 2);
         ToolTip.SetTip(_keyTime, "선택 키의 시각 · 여러 키는 +=2f, -=0.1s처럼 이동");
-        Add(Small("시각"), _keyTime, Small("값"), _keyValue);
+        Add(_keyCaption, _keyTime, Small("값"), _keyValue, _linkAxes);
         OnCommit(_keyTime, MoveKeyTime);
         ToolTip.SetTip(bar, "툴 Q 선택 · W 이동 · R 스케일 · B 부드럽게 끌기 · I 현재 시각에 키 끼우기 · A 전체 맞춤 · F 선택 맞춤 · 탄젠트 Ctrl+1 auto · 2 flat · 3 linear · 4 free · 5 spline · 6 plateau · step(계단 — 이모지의 타임라인만) · 버퍼 Ctrl+B 찍기 / Ctrl+Shift+B 바꾸기");
         RefreshToolButtons();
-        return ScrollAcross(bar);
+        var scroll = ScrollAcross(bar);
+        scroll.SizeChanged += (_, _) =>
+        {
+            bool compact = scroll.Bounds.Width < 395;
+            bool overflow = scroll.Bounds.Width < 320;
+            if (overflow != more.IsVisible)
+            {
+                var source = overflow ? bar : auxiliary;
+                var destination = overflow ? auxiliary : bar;
+                source.Children.Remove(tangents);
+                source.Children.Remove(curves);
+                destination.Children.Insert(0, tangents);
+                destination.Children.Insert(1, curves);
+                more.IsVisible = overflow;
+            }
+            _keyCaption.Text = compact ? "키" : "선택 키";
+            _keyTime.Width = _keyValue.Width = compact ? 46 : 64;
+            _linkAxes.Content = compact ? "연결" : "시간축 연결";
+        };
+        return scroll;
     }
 
     private void RefreshTimeTexts()
     {
+        RefreshViewportHeader();
         _currentTime.Text = TimeText.Format(_graph.CurrentTime, Display);
         RefreshTransport();
         RefreshKeyInspector();
@@ -775,7 +810,7 @@ public partial class MainWindow : Window
             ? "든 포즈(MMB 스크럽) — S로 이 프레임에 키를 놓거나 Esc·보통 스크럽으로 버린다."
             : _viewport.HasPending ? "키 없는 포즈 — S로 키를 놓거나 Esc로 버린다. 시각을 옮기면 사라진다." : "";
         _pendingText.IsVisible = _viewport.HasPending;
-        _toolAutoKey.Content = _viewport.HasPending ? "임시 포즈 · S" : "● Auto Key";
+        RefreshViewportHeader();
     }
 
     private void RefreshTransport()
@@ -791,8 +826,9 @@ public partial class MainWindow : Window
             _rangeStart.Text = TimeText.Format(_viewport.Clock.RangeStart, Display);
             _rangeEnd.Text = TimeText.Format(_viewport.Clock.RangeEnd, Display);
             _animEnd.Text = TimeText.Format(_viewport.Clock.Duration, Display);
-            _graph.RangeStart = _viewport.Clock.RangeStart;
-            _graph.RangeEnd = _viewport.Clock.RangeEnd;
+            _graph.RangeStart = _dope.RangeStart = _viewport.Clock.RangeStart;
+            _graph.RangeEnd = _dope.RangeEnd = _viewport.Clock.RangeEnd;
+            _dope.InvalidateVisual();
             _graph.InvalidateVisual();
         }
         finally
@@ -828,8 +864,7 @@ public partial class MainWindow : Window
         string? graphName = GraphMotionFor(name); // 모션이 없고 이모지를 골랐으면 그 타임라인
         _graph.Bind(_session.Editor, graphName);
         SyncGraphStacked();
-        _dope.Controllers = _session.ControllersOf(graphName is null ? null : _session.Editor.Document.Find(graphName)?.Rig);
-        _dope.Bind(_session.Editor, graphName);
+        BindDopeSheet(graphName);
 
         // 모션이 없고 클립을 골랐으면 뷰포트(와 그 시계)는 클립의 것이다 — 그래프·도프 시트·타임 슬라이더의 키 틱은 빈다.
         // 이모지를 골랐으면 뷰포트는 그 이모지를 보인다(시계 = 타임라인, 또는 수명).
@@ -851,6 +886,7 @@ public partial class MainWindow : Window
         RefreshEmojiMarks();
         _timeline.Bind(_session.Editor);
         _blockOffset = 0;
+        RefreshViewportHeader();
         SyncBlockContext(); // 클립을 보는 중이면 고른 블록의 모션을 그래프에 다시 묶는다
         RefreshSelectedNode();
     }
@@ -880,9 +916,19 @@ public partial class MainWindow : Window
     private void RefreshSelectedNode()
     {
         MotionAsset? motion = _graph.Motion;
+        var active = _graph.Selection.Select(k => k.Curve).ToHashSet();
+        active.UnionWith(_graph.SelectedCurves);
+        if (active.Count == 0)
+        {
+            var shown = _graph.Curves.Where(s => s.Visible).Take(2).ToList();
+            if (shown.Count == 1) active.Add(shown[0].Curve);
+        }
+        _dope.ActiveCurves = active;
+        _dope.InvalidateVisual();
+
         string? node = _graph.Selection.Count > 0
             ? _graph.Selection.First().Curve.Node
-            : motion?.Channels.FirstOrDefault()?.Node;
+            : active.Count == 1 ? active.First().Node : motion?.Channels.FirstOrDefault()?.Node;
 
         if (_followSelection || _viewport.SelectedNode is null)
         {
@@ -925,7 +971,7 @@ public partial class MainWindow : Window
         }
 
         LoadEmojiImages();
-        _dope.Controllers = _session.ControllersOf(_graph.Motion?.Rig);
+        _dope.Controllers = _settings.ShowRigNodes ? null : _session.ControllersOf(_graph.Motion?.Rig);
         RefreshChannelBox();
         RefreshObjects();
         RefreshProblems();
@@ -974,6 +1020,7 @@ public partial class MainWindow : Window
         Issues.Click += (_, _) => ProblemDrawer.IsVisible = !ProblemDrawer.IsVisible;
         SizeChanged += (_, _) =>
         {
+            AdaptToWidth();
             ConstrainPanels();
             _motionList.MaxHeight = Math.Max(135, Bounds.Height - 340);
             _hierarchy.MaxHeight = Math.Max(160, Bounds.Height - 270);
@@ -1177,6 +1224,7 @@ public partial class MainWindow : Window
     private void OnEditorChanged(MotionChangeKind kind)
     {
         RefreshTitle();
+        RefreshViewportHeader();
         if (kind == MotionChangeKind.Keys && SelectedMotion != null && SelectedClip == null && SelectedEmoji == null)
         {
             // 커브와 채널 박스는 그래프의 CurvesChanged에서 갱신한다.
@@ -1314,7 +1362,7 @@ public partial class MainWindow : Window
             int count = _graph.Selection.Count;
             KeyAsset? single = count == 1 && motion is not null ? _graph.Selection.First().Resolve(motion) : null;
             _keyTime.IsEnabled = _keyValue.IsEnabled = count > 0;
-            _keyTime.Text = single is null ? (count > 0 ? "+=0" : "") : TimeText.Format(single.T, Display);
+            _keyTime.Text = single is null ? (count > 0 ? "+=0" : "") : EditorMarkers.Stamp(single.T, Display);
 
             _keyValue.Text = single is null ? (count > 0 ? "+=0" : "") : F(single.V);
             RefreshToolButtons();

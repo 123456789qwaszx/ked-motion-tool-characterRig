@@ -35,6 +35,8 @@ public sealed record SliderMark(string Label, double Start, double End, IBrush B
 
 public sealed class TimeSliderView : Control
 {
+    internal Func<(double Start, double End)?>? VisibleWindow { get; set; }
+
     public const double SliderHeight = 34;
     private const double HandleWidth = 5;
 
@@ -43,13 +45,11 @@ public sealed class TimeSliderView : Control
     private static readonly Pen MajorTickPen = new(new SolidColorBrush(Color.FromRgb(0x6E, 0x6E, 0x6E)), 1);
     private static readonly IBrush LabelBrush = new SolidColorBrush(Color.FromRgb(0xB4, 0xB4, 0xB4));
     private static readonly IBrush KeyTickBrush = new SolidColorBrush(Color.FromRgb(0xD3, 0x3C, 0x3C));
-    private static readonly IBrush SelectedKeyTickBrush = new SolidColorBrush(Color.FromRgb(0xF9, 0xD7, 0x1C));
+    private static readonly IBrush SelectedKeyTickBrush = Brushes.White;
     private static readonly IBrush GhostTickBrush = new SolidColorBrush(Color.FromArgb(140, 0xF9, 0xD7, 0x1C));
     private static readonly IBrush RangeFill = new SolidColorBrush(Color.FromArgb(96, 0xFF, 0x30, 0x30));
     private static readonly Pen RangePen = new(new SolidColorBrush(Color.FromArgb(220, 0xE0, 0x40, 0x40)), 1);
     private static readonly IBrush HandleBrush = new SolidColorBrush(Color.FromArgb(230, 0xF0, 0x60, 0x60));
-    private static readonly IBrush CurrentFrameBrush = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x14));
-    private static readonly IBrush CurrentFrameLabel = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2));
     private static readonly Pen BottomLinePen = new(new SolidColorBrush(Color.FromRgb(0x4C, 0x7F, 0xC0)), 2);
     private static readonly Pen HoldPen = new(new SolidColorBrush(Color.FromRgb(0xF0, 0xA0, 0x50)), 1, DashStyle.Dash);
 
@@ -403,22 +403,6 @@ public sealed class TimeSliderView : Control
             context.FillRectangle(HandleBrush, new Rect(rect.Right - 2, 1, 4, rect.Height));
         }
 
-        // 현재 프레임: 검은 상자 + 숫자(마야). 키 틱보다 먼저 그려 그 프레임의 빨간 키 표시가 상자에 덮이지 않게(소유자).
-        if (Clock is { } clock)
-        {
-            double x = XAtTime(clock.Time);
-            double width = Math.Max(16, pixelsPerFrame);
-            var box = new Rect(x, 1, width, track.Height - 4);
-            context.FillRectangle(CurrentFrameBrush, box);
-
-            if (_viewport?.IsHoldingPose == true)
-            {
-                context.DrawRectangle(HoldPen, box);
-            }
-
-            DrawLabel(context, TimeText.Format(clock.Time, TimeDisplay), new Point(x + 3, 2), CurrentFrameLabel, 10);
-        }
-
         // 이름 붙은 띠(이모지의 단계) — 눈금 아래, 키 틱 밑에 깐다. 겹치는 띠는 줄을 바꾼다.
         for (int m = 0; m < _marks.Count; m++)
         {
@@ -462,6 +446,21 @@ public sealed class TimeSliderView : Control
             {
                 context.FillRectangle(KeyTickBrush, new Rect(XAtTime(t) - 1, 2, 2, track.Height - 6));
             }
+        }
+
+        if (VisibleWindow?.Invoke() is { } window)
+        {
+            double left = Math.Max(track.Left, XAtTime(window.Start));
+            double right = Math.Min(track.Right, XAtTime(window.End));
+            if (right > left) context.FillRectangle(EditorMarkers.Accent, new Rect(left, track.Bottom - 3, right - left, 2));
+        }
+        if (Clock is { } clock)
+        {
+            double x = XAtTime(clock.Time);
+            if (_viewport?.IsHoldingPose == true)
+                context.DrawRectangle(HoldPen, new Rect(x, 1, Math.Max(16, pixelsPerFrame), track.Height - 4));
+            EditorMarkers.Brackets(context, track, XAtTime(SpanStart), XAtTime(SpanEnd));
+            EditorMarkers.Playhead(context, track, x, clock.Time, TimeDisplay);
         }
 
         context.DrawLine(BottomLinePen, new Point(track.X, track.Bottom - 1), new Point(track.Right, track.Bottom - 1));

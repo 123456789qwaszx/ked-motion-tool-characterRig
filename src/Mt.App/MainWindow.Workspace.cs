@@ -41,18 +41,12 @@ public partial class MainWindow
 
     private Button BuildViewMenu()
     {
-        CheckBox Option(string label, bool value, Action<bool> change)
-        {
-            var control = new CheckBox { Content = label, IsChecked = value, FontSize = 12 };
-            control.IsCheckedChanged += (_, _) => { change(control.IsChecked == true); _viewport.InvalidateVisual(); };
-            return control;
-        }
-
         return Popup("보기",
             ToolButton("기본 배치", (_, _) =>
             {
                 if (_workspace == WorkspaceKind.Preview) ChooseWorkspace(WorkspaceKind.Animation);
                 FocusArea(0);
+                _reopened = true;
                 _leftHidden = _rightHidden = false;
                 ApplyLayout();
                 ApplySides();
@@ -66,11 +60,7 @@ public partial class MainWindow
             ToolButton("인물 전체", (_, _) => _viewport.FramePortrait(1)),
             ToolButton("상반신", (_, _) => _viewport.FramePortrait(0.56)),
             ToolButton("얼굴", (_, _) => _viewport.FramePortrait(0.3)),
-            Option("격자", _viewport.ShowGrid, v => _viewport.ShowGrid = v),
-            Option("리그 표시", true, v => _viewport.ShowHandles = v),
-            Option("이전 · 다음 키 잔상", false, v => _viewport.Onion = v),
-            Option("이동 궤적", false, v => _viewport.Trail = v),
-            Option("시작 자세 겹쳐 보기", false, v => _viewport.CompareStart = v));
+            GuideMenu());
     }
 
     private void ConstrainPanels()
@@ -109,7 +99,7 @@ public partial class MainWindow
         _sceneArea.IsVisible = area != 2;
         _editorsGrid.IsVisible = area != 1;
         _rowGrip.IsVisible = area == 0;
-        grid.RowDefinitions[0].MinHeight = area == 2 ? 0 : 200;
+        grid.RowDefinitions[0].MinHeight = area == 2 ? 0 : SceneMinimum;
         grid.RowDefinitions[2].MinHeight = area == 1 ? 0 : 160;
         grid.RowDefinitions[1].Height = new GridLength(area == 0 ? 4 : 0);
         if (area == 0)
@@ -144,9 +134,13 @@ public partial class MainWindow
             _dual.Children.Add(_dope);
             Grid.SetRow(_dual, 2);
             _editorsGrid.Children.Add(_dual);
+            _linkAxes.IsVisible = true;
+            ApplyAxisLink();
         }
         else
         {
+            _linkAxes.IsVisible = false;
+            ApplyAxisLink();
             var graph = _dual.Children[0];
             _dual.Children.Clear();
             _editorsGrid.Children.Remove(_dual);

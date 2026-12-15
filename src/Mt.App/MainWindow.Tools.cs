@@ -9,7 +9,7 @@ namespace Mt.App;
 
 // 뷰포트 위의 도구 띠(docs/history/PLAN-ux.md U4) — 지금 도구가 화면에 보이고 눌러서도 바꾼다.
 //   선택 Q · 이동 W · 회전 E · 크기 R  |  ● Auto Key  |  (이모지 모드) 인물 · ◀ 왼쪽 보기 · 맞춤 F · 인물과 함께
-// 단축키로 바꿔도 띠가 따라온다. Auto Key는 아래 줄의 것과 같은 상태다(여기서도 켜고 끈다) —
+// 단축키로 바꿔도 띠가 따라온다. Auto Key는 툴바 한 곳에서 관리한다(여기서도 켜고 끈다) —
 // 이모지에서는 끈 것이 기본값이 되는가 키가 되는가를 이것이 정하므로 뷰포트 곁에서 보여야 한다.
 public partial class MainWindow
 {
@@ -21,7 +21,7 @@ public partial class MainWindow
         (ManipulatorMode.Scale, ToolToggle("크기 R")),
     };
 
-    private readonly ToggleButton _toolAutoKey = ToolToggle("● Auto Key");
+    private readonly ToggleButton _toolAutoKey = ToolToggle("자동 키 꺼짐");
 
     /// <summary>테스트 손잡이 — 도구 띠에서 켜진 도구.</summary>
     internal ManipulatorMode? ToolStripChecked => _toolButtons.Where(t => t.Button.IsChecked == true).Select(t => (ManipulatorMode?)t.Mode).SingleOrDefault();
@@ -71,21 +71,18 @@ public partial class MainWindow
         ToolTip.SetTip(_toolButtons[3].Button, "크기(R) — 끝의 상자를 끌면 그 축으로, 가운데 상자를 끌면 가로 세로 같이");
 
         strip.Children.Add(new Border { Width = 1, Margin = new Avalonia.Thickness(4, 2), Background = new SolidColorBrush(Color.FromArgb(70, 128, 128, 128)) });
-        ToolTip.SetTip(_toolAutoKey, "Auto Key — 켜면 끈 것이 지금 프레임의 키가 된다. 이모지에서 꺼져 있으면 끈 것은 기본값(그림의 자리 · 크기 · 회전, 이모지의 머리에서의 자리)이 된다 — 키가 아니다. 아래 줄의 Auto Key와 같은 것이다");
+        ToolTip.SetTip(_toolAutoKey, "자동 키 켜짐 · 바꾼 축을 키로 확정\n꺼짐 · 현재 프레임에 키가 있으면 수정하고 없으면 미확정 포즈로 유지합니다. 이모지는 기본값을 바꿉니다.");
         _toolAutoKey.IsCheckedChanged += (_, _) =>
         {
-            if (_autoKeyToggle.IsChecked != _toolAutoKey.IsChecked)
-            {
-                _autoKeyToggle.IsChecked = _toolAutoKey.IsChecked;
-            }
-        };
-        _autoKeyToggle.IsCheckedChanged += (_, _) =>
-        {
-            _toolAutoKey.IsChecked = _autoKeyToggle.IsChecked;
-            _toolAutoKey.Foreground = _autoKeyToggle.IsChecked == true ? AutoKeyOnBrush : null;
-            _viewport.InvalidateVisual(); // 뷰포트의 글("끌면 키 / 기본값")이 따라온다
+            bool on = _toolAutoKey.IsChecked == true;
+            _viewport.AutoKey = on;
+            _toolAutoKey.Content = on ? "자동 키 켜짐" : "자동 키 꺼짐";
+            _toolAutoKey.Foreground = on ? AutoKeyOnBrush : Avalonia.Media.Brushes.WhiteSmoke;
+            if (!_refreshing) _settings.AutoKey = on;
+            _viewport.InvalidateVisual();
         };
         strip.Children.Add(_toolAutoKey);
+        strip.Children.Add(GuideMenu());
 
         // 이모지 모드 — 보기의 단추들: 인물을 보이는가 · 왼쪽을 보는 인물로 · 대본의 반대쪽으로 · 보기 맞춤.
         _emojiShowHost.IsCheckedChanged += (_, _) => _viewport.EmojiShowHost = _emojiShowHost.IsChecked == true;

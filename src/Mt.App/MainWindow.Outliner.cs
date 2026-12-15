@@ -55,7 +55,8 @@ public partial class MainWindow
             if ((_keyedOnly.IsChecked == true && !keyed) || (_selectedOnly.IsChecked == true && !isSelected)) continue;
             string title = $"{c.Group.Label} · {c.Label}";
 
-            if (query.Length > 0 && !title.Contains(query, StringComparison.OrdinalIgnoreCase) && !c.Id.Contains(query, StringComparison.OrdinalIgnoreCase) && !c.Node.Contains(query, StringComparison.OrdinalIgnoreCase))
+            if (query.Length > 0 && !title.Contains(query, StringComparison.OrdinalIgnoreCase) && !c.Id.Contains(query, StringComparison.OrdinalIgnoreCase) && !c.Node.Contains(query, StringComparison.OrdinalIgnoreCase)
+                && !curves.Any(cr => table.EditLabel(cr)?.Contains(query, StringComparison.OrdinalIgnoreCase) == true))
             {
                 continue;
             }
@@ -107,6 +108,7 @@ public partial class MainWindow
 
             foreach (Button b in new[] { remove, muteButton, lockButton })
             {
+                b.IsVisible = keyed;
                 DockPanel.SetDock(b, Dock.Right);
                 header.Children.Add(b);
             }
@@ -146,7 +148,7 @@ public partial class MainWindow
             foreach (CurveRef curveRef in curves)
             {
                 if (_keyedOnly.IsChecked == true && curveRef.Resolve(motion) is null) continue;
-                string label = $"{ChannelKindLabel.Of(curveRef.Kind)} {curveRef.Axis.ToString().ToUpperInvariant()}" + (curveRef.Node == c.Node ? "" : $"  · {curveRef.Node}");
+                string label = table.EditLabel(curveRef) ?? $"{ChannelKindLabel.Of(curveRef.Kind)} {curveRef.Axis.ToString().ToUpperInvariant()}" + (curveRef.Node == c.Node ? "" : $"  · {curveRef.Node}");
                 _channelRows.Children.Add(ComponentRow(motion, curveRef, label, () => SelectController(captured)));
             }
         }
@@ -418,29 +420,38 @@ public partial class MainWindow
             ToolTip.SetTip(remove, "이 성분의 키만 삭제 — 다른 성분은 남는다(마지막 성분이면 채널이 없어진다)");
             DockPanel.SetDock(remove, Dock.Right);
             content.Children.Add(remove);
+
+            bool pinned = _graph.IsPinned(curveRef);
+            Button pin = SmallButton(pinned ? "해제" : "고정", (_, e) =>
+            {
+                _graph.TogglePin(curveRef);
+                e.Handled = true;
+            });
+            pin.Foreground = pinned ? EditorMarkers.Accent : Brushes.LightGray;
+            ToolTip.SetTip(pin, pinned ? "비교 고정 해제" : "다른 곡선을 편집할 때 이 곡선을 비교용 점선으로 유지");
+            DockPanel.SetDock(pin, Dock.Right);
+            content.Children.Add(pin);
         }
 
-        content.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Children =
-            {
-                new Border { Width = 8, Height = 8, Background = new SolidColorBrush(color), VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = label, FontSize = 11, Foreground = new SolidColorBrush(color), VerticalAlignment = VerticalAlignment.Center },
-            },
-        });
+        var swatch = new Border { Width = 8, Height = 8, Margin = new Avalonia.Thickness(0, 0, 5, 0),
+            Background = new SolidColorBrush(color), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(swatch, Dock.Left);
+        content.Children.Add(swatch);
+        content.Children.Add(new TextBlock { Text = label, FontSize = 11, Foreground = Brushes.WhiteSmoke,
+            TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
 
         var row = new Border
         {
-            Padding = new Avalonia.Thickness(18, 1, 4, 1),
+            Padding = new Avalonia.Thickness(6, 1, 2, 1),
+            BorderThickness = new Avalonia.Thickness(3, 0, 0, 0),
+            BorderBrush = _dope.ActiveCurves.Contains(curveRef) ? EditorMarkers.Accent : Brushes.Transparent,
             Background = visible ? OutlinerRowSelected : Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
             Tag = curveRef,
             Child = content,
         };
         ToolTip.SetTip(row, exists
-            ? $"{label} · 클릭: 이 커브만 · Shift/Ctrl+클릭: 더하기/빼기 · ×: 이 성분의 키 삭제"
+            ? $"{label} · {curveRef.Node} {ChannelKindLabel.Of(curveRef.Kind)} {curveRef.Axis}\n클릭: 이 커브만 · Shift/Ctrl+클릭: 더하기/빼기 · ×: 이 성분의 키 삭제"
             : "성분이 없다 — 채널 박스에 값을 넣거나 매니퓰레이터로 끌거나 S로 키를 놓으면 생긴다(클릭은 만들지 않는다)");
         row.PointerPressed += (_, e) =>
         {

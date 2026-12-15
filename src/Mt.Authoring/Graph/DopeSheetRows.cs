@@ -79,7 +79,7 @@ public static class DopeSheetRows
                     channelKeys.AddRange(keys);
                     componentRows.Add(new DopeRow(
                         DopeRowLevel.Component, channel.Node, channel.Kind, axis,
-                        emoji ? EmojiWords.Component(channel.Kind, axis) : axis.ToString().ToLowerInvariant(), Group(motion, keys), curveRef));
+                        emoji ? EmojiWords.Component(channel.Kind, axis) : controllers?.EditLabel(curveRef) ?? axis.ToString().ToLowerInvariant(), Group(motion, keys), curveRef));
                 }
 
                 nodeKeys.AddRange(channelKeys);

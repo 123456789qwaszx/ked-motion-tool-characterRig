@@ -83,6 +83,13 @@ public sealed class Controller
         => AxisLabels is not null && AxisLabels.TryGetValue(axis, out string? own) ? own
             : Axes.Count == 1 ? Label : $"{Label} {axis.ToString().ToUpperInvariant()}";
 
+    public string EditLabel(Axis axis)
+    {
+        string attribute = AttributeLabel(axis);
+        return attribute == Label || attribute == $"{Label} {axis}"
+            ? $"{Label} ({axis})" : $"{Label} › {attribute} ({axis})";
+    }
+
     /// <summary>이 컨트롤러 성분의 커브(키를 놓는 자리).</summary>
     public CurveRef Primary(Axis axis) => new(Node, Kind, axis);
 }
@@ -138,6 +145,13 @@ public sealed class ControllerRig
         controller = null!;
         axis = default;
         return false;
+    }
+
+    public string? EditLabel(CurveRef curve)
+    {
+        if (!TryResolve(curve, out Controller c, out Axis axis)) return null;
+        if (c.Bake != ControllerBake.DepthLevel) return c.EditLabel(axis);
+        return $"{c.Label} › {(curve == c.DepthYCurve ? "위치" : "크기")} ({axis})";
     }
 
     /// <summary>"연기 · 몸 Y" — 표에 없으면 null(호출부가 노드 이름을 쓴다).</summary>

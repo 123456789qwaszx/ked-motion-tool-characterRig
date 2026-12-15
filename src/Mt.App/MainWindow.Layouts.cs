@@ -12,6 +12,21 @@ public partial class MainWindow
     private WorkspaceKind _workspace;
     private bool _leftHidden, _rightHidden;
     private bool _spaceHeld;
+    private const double SceneMinimum = 292;
+    private bool _compact, _reopened;
+    private bool LeftCollapsed => _leftHidden || (_compact && !_reopened);
+
+    private void AdaptToWidth()
+    {
+        bool compact = Bounds.Width is > 0 and < 1120;
+        if (compact == _compact) return;
+        if (_focusArea == 0) CaptureLayout();
+        _compact = compact;
+        if (_focusArea != 0) return;
+        ApplyLayout();
+        ApplySides();
+    }
+
     private readonly ComboBox _layoutChoice = new()
     {
         ItemsSource = new[] { "애니메이션", "그래프", "타이밍", "미리보기", "합성" },
@@ -71,7 +86,7 @@ public partial class MainWindow
         RestoreSides();
         if (kind == WorkspaceKind.Preview) FocusArea(1);
         _viewport.CleanPreview = kind == WorkspaceKind.Preview;
-        _manipulatorBar.IsVisible = !_viewport.CleanPreview;
+        _manipulatorBar.IsVisible = kind != WorkspaceKind.Preview;
         _viewport.InvalidateVisual();
     }
 
@@ -89,7 +104,11 @@ public partial class MainWindow
         if (_workspace == WorkspaceKind.Preview) ChooseWorkspace(WorkspaceKind.Animation);
         if (_focusArea != 0) FocusArea(0);
         CaptureLayout();
-        if (left) _leftHidden = !_leftHidden;
+        if (left)
+        {
+            _leftHidden = !LeftCollapsed;
+            _reopened = !_leftHidden;
+        }
         else _rightHidden = !_rightHidden;
         ApplyLayout();
         ApplySides();
@@ -101,7 +120,7 @@ public partial class MainWindow
         {
             int index = Grid.GetColumn(c);
             if (index == 2) continue;
-            c.IsVisible = index < 2 ? !_leftHidden : !_rightHidden;
+            c.IsVisible = index < 2 ? !LeftCollapsed : !_rightHidden;
             var col = Shell.ColumnDefinitions[index];
             if (!c.IsVisible) col.MinWidth = 0;
             if (!c.IsVisible || index is 1 or 3) col.Width = new GridLength(c.IsVisible ? 5 : 0);

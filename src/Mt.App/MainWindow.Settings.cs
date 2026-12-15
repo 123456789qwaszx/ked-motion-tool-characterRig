@@ -28,7 +28,7 @@ public partial class MainWindow
     private void CaptureLayout()
     {
         if (_focusArea != 0) return;
-        if (!_leftHidden) _settings.LeftPanelWidth = Shell.ColumnDefinitions[0].Width.Value;
+        if (!LeftCollapsed) _settings.LeftPanelWidth = Shell.ColumnDefinitions[0].Width.Value;
         if (!_rightHidden) _settings.RightPanelWidth = Shell.ColumnDefinitions[4].Width.Value;
 
         if (_centerGrid is { } center && center.RowDefinitions[0].Height.IsStar && center.RowDefinitions[2].Height.IsStar)
@@ -50,8 +50,8 @@ public partial class MainWindow
             _snapStepCombo.SelectedIndex = snapIndex < 0 ? 0 : snapIndex;
             int tangentIndex = Array.IndexOf(NewKeyTangentChoices, _settings.DefaultTangent);
             _newKeyTangent.SelectedIndex = tangentIndex < 0 ? 0 : tangentIndex;
-            _autoKeyToggle.IsChecked = _settings.AutoKey;
-            _autoKeyToggle.Foreground = _settings.AutoKey ? AutoKeyOnBrush : null;
+            _toolAutoKey.IsChecked = _settings.AutoKey;
+            _toolAutoKey.Foreground = _settings.AutoKey ? AutoKeyOnBrush : Avalonia.Media.Brushes.WhiteSmoke;
             _showStageSkeleton.IsChecked = _settings.ShowStageSkeleton;
             _collapsedGroups.Clear();
             _collapsedGroups.UnionWith(_settings.CollapsedChannelBoxGroups);
@@ -82,6 +82,8 @@ public partial class MainWindow
         _viewport.DefaultTangent = _settings.DefaultTangent;
         _viewport.AutoKey = _settings.AutoKey;
         _viewport.ShowNodeNames = _settings.ShowRigNodes;
+        _dope.Controllers = _settings.ShowRigNodes ? null : _session.ControllersOf(_graph.Motion?.Rig);
+        RefreshChannels();
         _viewport.PlayWholeFrames = _settings.PlayWholeFrames;
         _graph.TimeDisplay = _settings.TimeDisplay;
         _dope.TimeDisplay = _settings.TimeDisplay;

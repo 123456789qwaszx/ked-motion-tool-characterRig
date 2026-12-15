@@ -77,8 +77,6 @@ public sealed class GraphEditorView : Control
     private static readonly Pen MinorGridPen = new(new SolidColorBrush(Color.FromRgb(0x36, 0x36, 0x36)), 1);
     private static readonly Pen AxisPen = new(new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x24)), 1);
     private static readonly Pen DurationPen = new(new SolidColorBrush(Color.FromArgb(150, 0xF0, 0xA0, 0x50)), 1, DashStyle.Dash);
-    private static readonly Pen CurrentTimePen = new(new SolidColorBrush(Color.FromRgb(0xF9, 0xD7, 0x1C)), 1);
-    private static readonly IBrush CurrentTimeBrush = new SolidColorBrush(Color.FromRgb(0xF9, 0xD7, 0x1C));
     private static readonly Pen BoxPen = new(new SolidColorBrush(Color.FromArgb(220, 0xE8, 0xE8, 0xE8)), 1, DashStyle.Dash);
     private static readonly IBrush BoxFill = new SolidColorBrush(Color.FromArgb(24, 0xFF, 0xFF, 0xFF));
     private static readonly IBrush LabelBrush = new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0x9E));
@@ -98,7 +96,7 @@ public sealed class GraphEditorView : Control
 
     private IGraphEditor? _editor;
     private string? _motionName;
-    private GraphCamera _camera = new(-0.1, -1, 400, 100);
+
     private bool _cameraFitted;
     private double _currentTime;
 
@@ -156,6 +154,21 @@ public sealed class GraphEditorView : Control
     /// <summary>툴이나 부드럽게 끌기가 단축키로 바뀌었다 — 툴바가 따라간다.</summary>
     public event EventHandler? ToolChanged;
 
+    // 비교용 곡선은 표시와 화면 맞춤에만 포함한다. 선택·편집의 기준은 계속 Visible이다.
+    private readonly HashSet<CurveRef> _pinned = new();
+    public bool IsPinned(CurveRef curve) => _pinned.Contains(curve);
+    private bool IsDrawn(CurveSlot slot) => slot.Visible || IsPinned(slot.Curve);
+    public void TogglePin(CurveRef curve)
+    {
+        if (!_curves.Any(slot => slot.Curve == curve)) return;
+        if (!_pinned.Remove(curve)) _pinned.Add(curve);
+        _layout = null;
+        CurvesChanged?.Invoke(this, EventArgs.Empty);
+        InvalidateVisual();
+    }
+
+    public event EventHandler? CurveFocusChanged;
+
     /// <summary>선택한 커브들.</summary>
     public IReadOnlyCollection<CurveRef> SelectedCurves => _selectedCurves;
 
@@ -175,12 +188,14 @@ public sealed class GraphEditorView : Control
             _selectedCurves.Remove(curve);
         }
 
+        CurveFocusChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
 
     public void ClearCurveSelection()
     {
         _selectedCurves.Clear();
+        CurveFocusChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
 
@@ -410,12 +425,12 @@ public sealed class GraphEditorView : Control
 
         // 수천 개의 점이 같은 눈금을 쓴다. 키나 표시 대상이 바뀌면 비우고, 팬·줌·크기 변경은 좌표계로 판별한다.
         Rect plot = Plot;
-        if (_layout is { } layout && layout.Camera == _camera && layout.Plot == plot)
+        if (_layout is { } layout && layout.Camera == Camera && layout.Plot == plot)
             return layout.Lanes;
 
         if (Motion is not { } motion) return Array.Empty<Lane>();
         var lanes = BuildLanes(motion, plot);
-        _layout = (_camera, plot, lanes);
+        _layout = (Camera, plot, lanes);
         return lanes;
     }
 
@@ -425,7 +440,7 @@ public sealed class GraphEditorView : Control
 
         foreach (CurveSlot slot in _curves)
         {
-            if (!slot.Visible || slot.Curve.Resolve(motion) is not { Keys.Count: > 0 } curve)
+            if (!IsDrawn(slot) || slot.Curve.Resolve(motion) is not { Keys.Count: > 0 } curve)
             {
                 continue;
             }
@@ -462,7 +477,7 @@ public sealed class GraphEditorView : Control
             double middle = (min + max) / 2;
             double shown = span * 1.5; // 위아래 여백 — 키와 핸들이 칸의 가장자리에 붙지 않게
             lanes.Add(new Lane(kind, new Rect(plot.X, plot.Y + height * i, plot.Width, height),
-                _camera with { ValueOrigin = middle - shown / 2, PixelsPerValue = height / shown }));
+                Camera with { ValueOrigin = middle - shown / 2, PixelsPerValue = height / shown }));
         }
 
         return lanes;
@@ -481,7 +496,7 @@ public sealed class GraphEditorView : Control
             }
         }
 
-        return (_camera, Plot);
+        return (Camera, Plot);
     }
 
     private GraphCamera CameraOf(CurveRef curve) => FrameOf(curve).Camera;
@@ -643,7 +658,28 @@ public sealed class GraphEditorView : Control
         }
     }
 
-    public GraphCamera Camera => _camera;
+    public event EventHandler? TimeAxisChanged;
+
+    public GraphCamera Camera
+    {
+        get;
+        private set
+        {
+            bool changed = field.TimeOrigin != value.TimeOrigin || field.PixelsPerSecond != value.PixelsPerSecond;
+            field = value;
+            if (changed) TimeAxisChanged?.Invoke(this, EventArgs.Empty);
+        }
+    } = new(-0.1, -1, 400, 100);
+
+    public void SetTimeAxis(double origin, double scale)
+    {
+        if (!double.IsFinite(origin) || !double.IsFinite(scale) || scale <= 0) return;
+        Camera = Camera with { TimeOrigin = origin, PixelsPerSecond = scale };
+        InvalidateVisual();
+    }
+
+    public (double Start, double End) VisibleTimes => (Camera.TimeOrigin, Camera.TimeOrigin + Plot.Width / Camera.PixelsPerSecond);
+    public Func<CurveRef, string>? ComponentLabel { get; set; }
 
     public bool SnapEnabled { get; set; } = true;
 
@@ -699,6 +735,7 @@ public sealed class GraphEditorView : Control
         _region = null;
         _regionCurve = null;
         _curves.Clear();
+        _pinned.Clear();
         _buffer.Clear();
         _cameraFitted = false;
         ReloadCurves();
@@ -733,20 +770,16 @@ public sealed class GraphEditorView : Control
 
     public void SetVisible(CurveRef curve, bool visible)
     {
-        foreach (CurveSlot slot in _curves)
-        {
-            if (slot.Curve == curve)
-            {
-                slot.Visible = visible;
-            }
-        }
-
+        CurveSlot? slot = _curves.FirstOrDefault(s => s.Curve == curve);
+        if (slot is null || slot.Visible == visible) return;
+        slot.Visible = visible;
         if (!visible)
         {
             CancelInteraction();
             PruneSelection();
         }
 
+        CurvesChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
 
@@ -772,6 +805,7 @@ public sealed class GraphEditorView : Control
 
         _curves.Clear();
         MotionAsset? motion = Motion;
+        if (_pinned.Count > 0) _pinned.RemoveWhere(c => motion is null || c.Resolve(motion) is null);
 
         if (motion is null)
         {
@@ -861,7 +895,7 @@ public sealed class GraphEditorView : Control
     private Point ToScreen(GraphPoint point)
     {
         Rect plot = Plot;
-        Pixel px = _camera.ToPixel(point, plot.Height);
+        Pixel px = Camera.ToPixel(point, plot.Height);
         return new Point(plot.X + px.X, plot.Y + px.Y);
     }
 
@@ -871,7 +905,7 @@ public sealed class GraphEditorView : Control
         return new Pixel(screen.X - plot.X, screen.Y - plot.Y);
     }
 
-    private GraphPoint ToGraph(Point screen) => _camera.ToGraph(ToPlotPixel(screen), Plot.Height);
+    private GraphPoint ToGraph(Point screen) => Camera.ToGraph(ToPlotPixel(screen), Plot.Height);
 
     private static Point ToPoint(Pixel px) => new(px.X, px.Y);
 
@@ -898,7 +932,7 @@ public sealed class GraphEditorView : Control
         {
             foreach (CurveSlot slot in _curves)
             {
-                if (slot.Visible && slot.Curve.Resolve(motion) is { } curve)
+                if (IsDrawn(slot) && slot.Curve.Resolve(motion) is { } curve)
                 {
                     keys.AddRange(curve.Keys.Select(k => new KeyAsset { T = k.T, V = k.V }));
                 }
@@ -944,7 +978,7 @@ public sealed class GraphEditorView : Control
         {
             foreach (CurveSlot slot in _curves)
             {
-                if (slot.Visible && slot.Curve.Resolve(motion) is { } curve)
+                if (IsDrawn(slot) && slot.Curve.Resolve(motion) is { } curve)
                 {
                     keys.AddRange(curve.Keys.Where(k => k.T >= start - 1e-6 && k.T <= end + 1e-6).Select(k => new KeyAsset { T = k.T, V = k.V }));
                 }
@@ -957,8 +991,8 @@ public sealed class GraphEditorView : Control
     /// <summary>마야 "Center Current Time" — 배율은 두고 현재 시각이 플롯 가운데 오게 민다.</summary>
     public void CenterCurrentTime()
     {
-        double half = Plot.Width / 2 / _camera.PixelsPerSecond;
-        _camera = _camera with { TimeOrigin = _currentTime - half };
+        double half = Plot.Width / 2 / Camera.PixelsPerSecond;
+        Camera = Camera with { TimeOrigin = _currentTime - half };
         InvalidateVisual();
     }
 
@@ -990,7 +1024,7 @@ public sealed class GraphEditorView : Control
             vMax = 1;
         }
 
-        _camera = GraphCamera.Fit(tMin, tMax, vMin, vMax, plot.Width, plot.Height, 28);
+        Camera = GraphCamera.Fit(tMin, tMax, vMin, vMax, plot.Width, plot.Height, 28);
         // 아직 배치 전(크기 0)이면 첫 배치에서 다시 맞춘다.
         _cameraFitted = Bounds.Width > 0 && Bounds.Height > 0;
         InvalidateVisual();
@@ -1003,6 +1037,15 @@ public sealed class GraphEditorView : Control
         if (!_cameraFitted && e.NewSize.Width > 0 && e.NewSize.Height > 0)
         {
             FitAll();
+        }
+        else if (_cameraFitted && e.PreviousSize.Height != e.NewSize.Height)
+        {
+            // 도프 시트를 열고 닫을 때 세로로 보던 값의 범위를 유지한다. 가로 확대는 건드리지 않는다.
+            double before = e.PreviousSize.Height - PadTop - PadBottom;
+            double after = e.NewSize.Height - PadTop - PadBottom;
+            if (before > 0 && after > 0)
+                Camera = Camera with { PixelsPerValue = Math.Clamp(Camera.PixelsPerValue * after / before,
+                    GraphCamera.MinPixelsPerValue, GraphCamera.MaxPixelsPerValue) };
         }
     }
 
@@ -1179,7 +1222,7 @@ public sealed class GraphEditorView : Control
             GraphPoint left = ToGraph(new Point(plot.X, plot.Y));
             GraphPoint right = ToGraph(new Point(plot.Right, plot.Y));
             int samples = Math.Max(16, (int)(plot.Width / 2));
-            double margin = 6 / _camera.PixelsPerSecond;
+            double margin = 6 / Camera.PixelsPerSecond;
 
             foreach ((CurveRef curveRef, List<KeyAsset> buffered) in _buffer)
             {
@@ -1189,7 +1232,7 @@ public sealed class GraphEditorView : Control
 
             foreach (CurveSlot slot in _curves)
             {
-                if (!slot.Visible)
+                if (!IsDrawn(slot))
                 {
                     continue;
                 }
@@ -1216,7 +1259,8 @@ public sealed class GraphEditorView : Control
                 bool muted = _flags.IsMuted(slot.Curve);
                 Color color = locked || muted ? Color.FromArgb(110, slot.Color.R, slot.Color.G, slot.Color.B) : slot.Color;
                 bool curveSelected = _selectedCurves.Contains(slot.Curve);
-                var pen = curveSelected
+                var pen = !slot.Visible ? new Pen(new SolidColorBrush(color), 1.8, DashStyle.Dash)
+                    : curveSelected
                     ? new Pen(SelectedCurveBrush, 3, muted ? DashStyle.Dash : null)
                     : new Pen(new SolidColorBrush(color), locked ? 1 : 2, muted ? DashStyle.Dash : null);
                 var polyline = new PolylineGeometry(points.Select(p => ScreenOf(slot.Curve, p.T, p.V)), false);
@@ -1250,8 +1294,9 @@ public sealed class GraphEditorView : Control
 
                     // 마야: 키는 작은 주황 점, 선택 키는 흰색으로 조금 크게.
                     if (Math.Abs(keys[i].T - CurrentTime) <= MotionRules.Tolerance)
-                        context.DrawRectangle(CurrentTimePen, new Rect(center.X - 5, center.Y - 5, 10, 10));
-                    context.FillRectangle(selected ? SelectedKeyBrush : keyBrush, selected ? new Rect(center.X - 3.5, center.Y - 3.5, 7, 7) : new Rect(center.X - 2.5, center.Y - 2.5, 5, 5));
+                        context.DrawRectangle(EditorMarkers.HeadPen, new Rect(center.X - 5, center.Y - 5, 10, 10));
+                    if (selected) EditorMarkers.Diamond(context, center, 5, SelectedKeyBrush);
+                    else context.FillRectangle(keyBrush, new Rect(center.X - 2.5, center.Y - 2.5, 5, 5));
                 }
             }
 
@@ -1283,6 +1328,26 @@ public sealed class GraphEditorView : Control
                 Point pivot = ToScreen(_scalePivot);
                 context.DrawEllipse(PivotBrush, null, pivot, 4, 4);
             }
+
+            if (DragFeedback is { } text) EditorMarkers.DragLabel(context, plot, _dragNow, text);
+        }
+    }
+
+    private KeyRef? _grabbedKey;
+    internal string? DragFeedback
+    {
+        get
+        {
+            if (!_dragMoved || _drag is not (Drag.Keys or Drag.KeysAxis or Drag.Scale or Drag.RegionLeft
+                or Drag.RegionRight or Drag.RegionTop or Drag.RegionBottom) || _selection.Count == 0 || Motion is not { } motion)
+                return null;
+            KeyRef key = _grabbedKey ?? _selection.First();
+            if (key.Resolve(motion) is not { } start || !_previewKeys.TryGetValue(key, out var next)) return null;
+            string Stamp(double t) => EditorMarkers.Stamp(t, TimeDisplay);
+            double delta = next.T - start.T;
+            string name = ComponentLabel?.Invoke(key.Curve) ?? key.Curve.Axis.ToString();
+            string count = _selection.Count > 1 ? $"키 {_selection.Count}개 · " : "";
+            return $"{count}{Stamp(start.T)} → {Stamp(next.T)} ({(delta > 0 ? "+" : "")}{Stamp(delta)})  ·  {name} {start.V:0.###} → {next.V:0.###}";
         }
     }
 
@@ -1345,7 +1410,7 @@ public sealed class GraphEditorView : Control
 
         if (TimeDisplay == TimeDisplay.Frames)
         {
-            double pixelsPerFrame = _camera.PixelsPerSecond / TimeSnap.FramesPerSecond;
+            double pixelsPerFrame = Camera.PixelsPerSecond / TimeSnap.FramesPerSecond;
             int step = TimeText.FrameTickStep(pixelsPerFrame);
             long firstFrame = (long)Math.Floor(TimeSnap.ToFrames(bottomLeft.T));
             long lastFrame = (long)Math.Ceiling(TimeSnap.ToFrames(topRight.T));
@@ -1374,7 +1439,7 @@ public sealed class GraphEditorView : Control
         }
         else
         {
-            double tStep = TimeSnap.TickStep(_camera.PixelsPerSecond);
+            double tStep = TimeSnap.TickStep(Camera.PixelsPerSecond);
             double tStart = Math.Floor(bottomLeft.T / tStep) * tStep;
 
             for (double t = tStart; t <= topRight.T; t += tStep)
@@ -1390,7 +1455,7 @@ public sealed class GraphEditorView : Control
 
         if (lanes.Count == 0)
         {
-            double vStep = TimeSnap.ValueTickStep(_camera.PixelsPerValue);
+            double vStep = TimeSnap.ValueTickStep(Camera.PixelsPerValue);
             double vStart = Math.Floor(bottomLeft.V / vStep) * vStep;
 
             for (double v = vStart; v <= topRight.V; v += vStep)
@@ -1432,7 +1497,7 @@ public sealed class GraphEditorView : Control
             }
         }
 
-        // 기준선: 시각 0 · 길이 · 현재 시각(노랑, 위 눈금자에 마커).
+        // 기준선: 시각 0 · 길이 · 현재 시각(위 눈금자에 마커).
         context.DrawLine(AxisPen, new Point(zero.X, plot.Y), new Point(zero.X, plot.Bottom));
 
         if (motion is not null)
@@ -1441,13 +1506,9 @@ public sealed class GraphEditorView : Control
             context.DrawLine(DurationPen, new Point(end.X, plot.Y), new Point(end.X, plot.Bottom));
         }
 
+        EditorMarkers.Brackets(context, ruler, ToScreen(new GraphPoint(RangeStart, 0)).X, ToScreen(new GraphPoint(rangeEnd, 0)).X);
         Point now = ToScreen(new GraphPoint(_currentTime, 0));
-        context.DrawLine(CurrentTimePen, new Point(now.X, plot.Y), new Point(now.X, plot.Bottom));
-        var marker = new PolylineGeometry(new[]
-        {
-            new Point(now.X - 5, 1), new Point(now.X + 5, 1), new Point(now.X + 5, PadTop - 6), new Point(now.X, PadTop - 1), new Point(now.X - 5, PadTop - 6),
-        }, true);
-        context.DrawGeometry(CurrentTimeBrush, null, marker);
+        EditorMarkers.Playhead(context, new Rect(plot.X, 0, plot.Width, plot.Bottom), now.X, _currentTime, TimeDisplay);
     }
 
     private static void DrawLabel(DrawingContext context, string text, Point at, IBrush brush, double size)
@@ -1539,14 +1600,14 @@ public sealed class GraphEditorView : Control
         if (alt && (point.Properties.IsMiddleButtonPressed || point.Properties.IsLeftButtonPressed))
         {
             StartDrag(Drag.Pan, position, e);
-            _panStart = _camera;
+            _panStart = Camera;
             return;
         }
 
         if (alt && point.Properties.IsRightButtonPressed)
         {
             StartDrag(Drag.Zoom, position, e);
-            _panStart = _camera;
+            _panStart = Camera;
             return;
         }
 
@@ -1583,7 +1644,7 @@ public sealed class GraphEditorView : Control
             }
 
             StartDrag(Drag.Pan, position, e);
-            _panStart = _camera;
+            _panStart = Camera;
             return;
         }
 
@@ -1710,6 +1771,7 @@ public sealed class GraphEditorView : Control
             {
                 BeginPreview(motion, _selection.Select(k => k.Curve).Distinct());
                 StartDrag(Drag.Keys, position, e);
+                _grabbedKey = hit;
                 return;
             }
 
@@ -1738,6 +1800,7 @@ public sealed class GraphEditorView : Control
 
     private void StartDrag(Drag drag, Point position, PointerPressedEventArgs e)
     {
+        _grabbedKey = null;
         _drag = drag;
         _dragStart = position;
         _dragNow = position;
@@ -1912,7 +1975,7 @@ public sealed class GraphEditorView : Control
         switch (_drag)
         {
             case Drag.Pan:
-                _camera = _panStart.Pan(dx, dy);
+                Camera = _panStart.Pan(dx, dy);
                 break;
 
             case Drag.Scrub:
@@ -1924,7 +1987,7 @@ public sealed class GraphEditorView : Control
                 // 마야 Alt+RMB: 오른쪽으로 끌면 시간 확대, 위로 끌면 값 확대. 누른 자리를 고정한다.
                 double timeFactor = Math.Pow(1.01, dx);
                 double valueFactor = Math.Pow(1.01, -dy);
-                _camera = _panStart.ZoomAt(ToPlotPixel(_dragStart), Plot.Height, timeFactor, valueFactor);
+                Camera = _panStart.ZoomAt(ToPlotPixel(_dragStart), Plot.Height, timeFactor, valueFactor);
                 break;
             }
 
@@ -2016,7 +2079,7 @@ public sealed class GraphEditorView : Control
             }
         }
 
-        GraphPoint delta = _camera.DeltaToGraph(dx, dy);
+        GraphPoint delta = Camera.DeltaToGraph(dx, dy);
 
         foreach (KeyRef keyRef in _selection)
         {
@@ -2344,6 +2407,7 @@ public sealed class GraphEditorView : Control
                         _selectedHandles.Clear();
                     }
 
+                    CurveFocusChanged?.Invoke(this, EventArgs.Empty);
                     break;
             }
         }
@@ -2389,7 +2453,7 @@ public sealed class GraphEditorView : Control
         double timeFactor = shift ? 1 : factor;
         double valueFactor = ctrl ? 1 : factor;
 
-        _camera = _camera.ZoomAt(ToPlotPixel(e.GetPosition(this)), Plot.Height, timeFactor, valueFactor);
+        Camera = Camera.ZoomAt(ToPlotPixel(e.GetPosition(this)), Plot.Height, timeFactor, valueFactor);
         InvalidateVisual();
         e.Handled = true;
     }

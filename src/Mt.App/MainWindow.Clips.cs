@@ -154,13 +154,13 @@ public partial class MainWindow
         if (_graph.MotionName != motion)
         {
             _graph.Bind(_session.Editor, motion);
-            _dope.Controllers = _session.ControllersOf(motion is null ? null : _session.Editor.Document.Find(motion)?.Rig);
-            _dope.Bind(_session.Editor, motion);
+            BindDopeSheet(motion);
             RefreshChannels();
             RefreshMotionInspector();
             RefreshKeyInspector();
         }
 
+        RefreshViewportHeader();
         _timeSlider.InvalidateVisual(); // 고치는 블록의 모션의 키 틱
 
         // 시계는 하나다 — 그래프의 현재 시각을 클립 시각에서 블록 시작을 뺀 자리로.

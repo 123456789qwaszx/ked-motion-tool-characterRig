@@ -37,8 +37,8 @@ public sealed partial class ViewportView : Control
     private static readonly Pen XAxisPen = new(new SolidColorBrush(Color.FromArgb(230, 248, 113, 113)), 2);
     private static readonly Pen YAxisPen = new(new SolidColorBrush(Color.FromArgb(230, 74, 222, 128)), 2);
     private static readonly IBrush PivotBrush = new SolidColorBrush(Color.FromArgb(240, 250, 204, 21));
-    private static readonly Pen GridMinorPen = new(new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)), 1);
-    private static readonly Pen GridMajorPen = new(new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)), 1);
+    private static readonly Pen GridMinorPen = new(new SolidColorBrush(Color.FromArgb(23, 255, 255, 255)), 1);
+    private static readonly Pen GridMajorPen = new(new SolidColorBrush(Color.FromArgb(49, 255, 255, 255)), 1);
     private static readonly Pen WorldXPen = new(new SolidColorBrush(Color.FromArgb(200, 0xE2, 0x4C, 0x3F)), 1.5);
     private static readonly Pen WorldYPen = new(new SolidColorBrush(Color.FromArgb(200, 0x5E, 0xC6, 0x5A)), 1.5);
     private static readonly Pen ObjectOutlinePen = new(new SolidColorBrush(Color.FromArgb(180, 0x9E, 0xB4, 0xFF)), 1, DashStyle.Dash);
@@ -70,7 +70,14 @@ public sealed partial class ViewportView : Control
     private readonly Dictionary<string, Bitmap?> _portraits = new();
     private string? _selectedObjectId;
     internal MotionPlay? ComparisonPlay { get; init; }
-    public bool CleanPreview { get; set; }
+    internal bool ContextInHeader { get; set; }
+    internal bool HideGuidesWhilePlaying { get; set; }
+    public bool CleanPreview
+    {
+        get => field || (HideGuidesWhilePlaying && IsPlaying);
+        set;
+    }
+    public int PendingAxisCount => _pending.Values.Sum(axes => axes.Count);
     public bool ShowNodeNames { get; set; }
     public bool ShowGrid { get; set; } = true;
     private Vec2 _stageSize = BaseResolutionFile.Default;
@@ -123,6 +130,7 @@ public sealed partial class ViewportView : Control
     private RectNodeState? _dragPose;
     private Vec2 _dragStartRoot;
     private Vec2 _dragPivotRoot;
+    private Point _dragPointer;
     private Point _dragStartControl;
     private Vec2 _dragScaleDirection;
     private RectNodeState _dragStartState;
@@ -728,7 +736,7 @@ public sealed partial class ViewportView : Control
         InvalidateVisual();
     }
 
-    /// <summary>선택 키를 띠에 노랗게 보이려고 든다. 그래프·도프시트와 같은 객체를 꽂는다.</summary>
+    /// <summary>선택 키를 띠에 보이려고 든다. 그래프·도프시트와 같은 객체를 꽂는다.</summary>
     public KeySelection Selection
     {
         get => _selection;
@@ -1323,17 +1331,20 @@ public sealed partial class ViewportView : Control
             {
                 if (ShowHandles) DrawAxes(context, pose);
                 if (ShowHandles) DrawGizmo(context, pose);
-                DrawLabel(context, $"클립 {shown.Name} › {editing.Name} @ {entry.Block.At:0.###}s · {MotionModeLabel.Of(entry.Block.Mode)} — 이 블록의 모션에 키가 놓인다", new Point(stage.X + 8, stage.Y + 6));
+                DrawDragValues(context);
+                if (!ContextInHeader) DrawLabel(context, $"클립 {shown.Name} › {editing.Name} @ {entry.Block.At:0.###}s · {MotionModeLabel.Of(entry.Block.Mode)} — 이 블록의 모션에 키가 놓인다", new Point(stage.X + 8, stage.Y + 6));
                 return;
             }
 
-            DrawLabel(context, $"클립 {shown.Name} · {_clock.Duration:0.###}s · 출연 {shown.Roles.Count}", new Point(stage.X + 8, stage.Y + 6));
+            if (!ContextInHeader) DrawLabel(context, $"클립 {shown.Name} · {_clock.Duration:0.###}s · 출연 {shown.Roles.Count}", new Point(stage.X + 8, stage.Y + 6));
             return;
         }
 
         if (ShowHandles) DrawAxes(context, pose);
         if (ShowHandles) DrawGizmo(context, pose);
+        DrawDragValues(context);
 
+        if (ContextInHeader) return;
         string objectLabel = SelectedObject is { } so ? $"{so.Id} ({so.Rig} · {so.Layer})" : "오브젝트 없음";
         string motionLabel = motion is null
             ? "모션 없음"
@@ -1391,7 +1402,7 @@ public sealed partial class ViewportView : Control
             context.DrawLine(WorldXPen, new Point(stage.X, origin.Y), new Point(stage.Right, origin.Y));
             context.DrawLine(WorldYPen, new Point(origin.X, stage.Y), new Point(origin.X, stage.Bottom));
             context.DrawEllipse(null, new Pen(PivotBrush, 1), origin, 5, 5);
-            DrawLabel(context, $"0,0 · 1u = {unit:0}px", new Point(origin.X + 6, origin.Y + 4));
+            if (!ContextInHeader) DrawLabel(context, $"0,0 · 1u = {unit:0}px", new Point(origin.X + 6, origin.Y + 4));
         }
 
         context.DrawRectangle(StagePen, stage);
@@ -1445,7 +1456,7 @@ public sealed partial class ViewportView : Control
             Point c = ToControl(root.TopRight);
             Point d = ToControl(root.TopLeft);
             context.DrawGeometry(null, selected ? SelectedObjectPen : ObjectOutlinePen, new PolylineGeometry(new[] { a, b, c, d, a }, true));
-            DrawLabel(context, $"{o.Id} ({o.Rig})", new Point(Math.Min(a.X, d.X) + 4, Math.Min(c.Y, d.Y) + 4));
+            if (!ContextInHeader) DrawLabel(context, $"{o.Id} ({o.Rig})", new Point(Math.Min(a.X, d.X) + 4, Math.Min(c.Y, d.Y) + 4));
             return;
         }
 
@@ -1513,7 +1524,7 @@ public sealed partial class ViewportView : Control
             context.DrawGeometry(null, SelectedObjectPen, new PolylineGeometry(new[] { topLeft, topRight, bottomRight, bottomLeft, topLeft }, true));
         }
 
-        DrawLabel(context, o.Id, new Point(Math.Min(topLeft.X, bottomLeft.X) + 4, Math.Min(topLeft.Y, topRight.Y) + 4));
+        if (!ContextInHeader) DrawLabel(context, o.Id, new Point(Math.Min(topLeft.X, bottomLeft.X) + 4, Math.Min(topLeft.Y, topRight.Y) + 4));
     }
 
     private void DrawAxes(DrawingContext context, RectNodeTree pose)
@@ -1771,6 +1782,16 @@ public sealed partial class ViewportView : Control
         return true;
     }
 
+    private void DrawDragValues(DrawingContext context)
+    {
+        if (_dragPose is not { } pose) return;
+        var (kind, axes) = ChangedAxes(_dragStartState, pose);
+        if (axes.Count == 0) return;
+        var values = axes.Select(axis =>
+            $"{axis} {PoseEdit.Component(kind, _dragStartState, axis):0.###} → {PoseEdit.Component(kind, pose, axis):0.###}");
+        EditorMarkers.DragLabel(context, new Rect(Bounds.Size), _dragPointer, string.Join(" · ", values));
+    }
+
     private void DragManipulation(Point position)
     {
         RectNodeTree? pose = CurrentPose();
@@ -1822,6 +1843,7 @@ public sealed partial class ViewportView : Control
                 return;
         }
 
+        _dragPointer = position;
         _dragPose = next;
         InvalidateVisual();
     }
@@ -1848,11 +1870,13 @@ public sealed partial class ViewportView : Control
 
         ChannelAsset? channel = motion.FindChannel(node, kind);
         float time = (float)SnapTime(EditTime);
-        bool keyExists = channel is not null && axes.Any(a => channel.Get(a)?.Keys.Any(k => Math.Abs(k.T - time) <= MotionRules.Tolerance) == true);
+        // 자동 키를 껐을 때 같은 손잡이로 조작한 축도 기존 키 유무가 다를 수 있다.
+        IReadOnlyList<Axis> toKey = AutoKey ? axes : axes.Where(a =>
+            channel?.Get(a)?.Keys.Any(k => Math.Abs(k.T - time) <= MotionRules.Tolerance) == true).ToArray();
 
-        if (AutoKey || keyExists)
+        if (toKey.Count > 0)
         {
-            KeyNow(node, kind, axes);
+            KeyNow(node, kind, toKey);
             return;
         }
 

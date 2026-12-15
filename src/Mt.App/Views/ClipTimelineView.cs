@@ -41,7 +41,6 @@ public sealed class ClipTimelineView : Control
     private static readonly Pen TickPen = new(new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55)), 1);
     private static readonly Pen SelectedPen = new(Brushes.White, 1.5);
     private static readonly Pen OverlapPen = new(Brushes.OrangeRed, 1.5);
-    private static readonly Pen TimePen = new(new SolidColorBrush(Color.FromRgb(0xF9, 0xD7, 0x1C)), 1.5);
 
     /// <summary>배역마다 다른 색 — 배역 순서로 돈다.</summary>
     private static readonly IBrush[] RoleBrushes =
@@ -689,7 +688,7 @@ public sealed class ClipTimelineView : Control
         }
 
         double timeX = XAtTime(_viewport.Time);
-        context.DrawLine(TimePen, new Point(timeX, 0), new Point(timeX, bounds.Height));
+        EditorMarkers.Playhead(context, new Rect(Gutter, 0, PlotWidth, bounds.Height), timeX, _viewport.Time, TimeDisplay);
 
         if (clip.Tracks.Count == 0)
         {

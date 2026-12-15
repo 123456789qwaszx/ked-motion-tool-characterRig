@@ -276,7 +276,7 @@ public class WorkModeShellTests
     }
 
     [Fact]
-    public void 캐릭터_모션의_그래프_목록은_전과_같다()
+    public void 캐릭터_모션의_그래프는_컨트롤러와_리그_노드_표기를_구분한다()
     {
         Run(window =>
         {
@@ -286,7 +286,11 @@ public class WorkModeShellTests
                 new[] { (Mt.Authoring.Model.Axis.Y, 1f) }, Mt.Authoring.Model.TangentMode.Flat);
             window.SelectMotion("nod");
 
-            Assert.Contains(window.ChannelRowTexts, t => t.StartsWith("position", StringComparison.Ordinal));
+            Assert.Contains("몸 › 상하 (Y)", window.ChannelRowTexts);
+            window.ShowRigNodes = true;
+            Assert.Contains("position Y", window.ChannelRowTexts);
+            window.ShowRigNodes = false;
+            Assert.Contains("몸 › 상하 (Y)", window.ChannelRowTexts);
         });
     }
 

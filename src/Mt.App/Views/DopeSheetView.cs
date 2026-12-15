@@ -23,7 +23,20 @@ namespace Mt.App.Views;
 /// </summary>
 public sealed class DopeSheetView : Control
 {
+    internal IReadOnlySet<CurveRef> ActiveCurves { get; set; } = new HashSet<CurveRef>();
     public const double LabelWidth = 220;
+    internal double LaneStart { get; private set; } = LabelWidth;
+
+    internal event EventHandler? TimeAxisChanged;
+
+    internal void SetTimeAxis(double origin, double scale, double laneStart)
+    {
+        _timeOrigin = origin;
+        _pixelsPerSecond = scale;
+        LaneStart = laneStart;
+        _fitted = true;
+        InvalidateVisual();
+    }
     public const double RulerHeight = 22;
     public const double RangeHeight = 12;
     public const double RowHeight = 22;
@@ -36,12 +49,13 @@ public sealed class DopeSheetView : Control
     private static readonly Pen GridPen = new(new SolidColorBrush(Color.FromArgb(40, 148, 163, 184)), 1);
     private static readonly Pen RulerPen = new(new SolidColorBrush(Color.FromArgb(130, 148, 163, 184)), 1);
     private static readonly Pen DurationPen = new(new SolidColorBrush(Color.FromArgb(180, 251, 146, 60)), 1);
-    private static readonly Pen CurrentTimePen = new(new SolidColorBrush(Color.FromArgb(220, 34, 211, 238)), 1.5);
     private static readonly IBrush LabelBrush = new SolidColorBrush(Color.FromArgb(200, 203, 213, 225));
     private static readonly IBrush DimLabelBrush = new SolidColorBrush(Color.FromArgb(120, 203, 213, 225));
     private static readonly IBrush BlockBrush = new SolidColorBrush(Color.FromArgb(230, 226, 232, 240));
     private static readonly IBrush SummaryBlockBrush = new SolidColorBrush(Color.FromArgb(170, 148, 163, 184));
-    private static readonly IBrush SelectedBrush = new SolidColorBrush(Color.FromArgb(255, 250, 204, 21));
+    private static readonly IBrush SelectedBrush = Brushes.White;
+    internal double RangeStart { get; set; }
+    internal double RangeEnd { get; set; }
     private static readonly IBrush GhostBrush = new SolidColorBrush(Color.FromArgb(110, 250, 204, 21));
     private static readonly IBrush RangeBrush = new SolidColorBrush(Color.FromArgb(70, 125, 211, 252));
     private static readonly IBrush HandleBrush = new SolidColorBrush(Color.FromArgb(240, 125, 211, 252));
@@ -86,6 +100,7 @@ public sealed class DopeSheetView : Control
     private double _timeOrigin = -0.05;
     private double _pixelsPerSecond = 400;
     private bool _fitted;
+    internal bool HasFitted => _fitted;
     private double _currentTime;
 
     private enum Drag { None, Blocks, Duplicate, Box, Scrub, ScaleLeft, ScaleRight, Pan }
@@ -291,17 +306,17 @@ public sealed class DopeSheetView : Control
 
     // ── 좌표 ──────────────────────────────────────────────────────────
 
-    public Rect RulerRect => new(LabelWidth, 0, Math.Max(1, Bounds.Width - LabelWidth), RulerHeight);
+    public Rect RulerRect => new(LaneStart, 0, Math.Max(1, Bounds.Width - LaneStart), RulerHeight);
 
-    public Rect RangeRect => new(LabelWidth, RulerHeight, Math.Max(1, Bounds.Width - LabelWidth), RangeHeight);
+    public Rect RangeRect => new(LaneStart, RulerHeight, Math.Max(1, Bounds.Width - LaneStart), RangeHeight);
 
-    public Rect LaneRect => new(LabelWidth, RulerHeight + RangeHeight, Math.Max(1, Bounds.Width - LabelWidth), Math.Max(1, Bounds.Height - RulerHeight - RangeHeight));
+    public Rect LaneRect => new(LaneStart, RulerHeight + RangeHeight, Math.Max(1, Bounds.Width - LaneStart), Math.Max(1, Bounds.Height - RulerHeight - RangeHeight));
 
     public Rect RowRect(int index) => new(0, RulerHeight + RangeHeight + index * RowHeight, Math.Max(1, Bounds.Width), RowHeight);
 
-    public double XAtTime(double seconds) => LabelWidth + (seconds - _timeOrigin) * _pixelsPerSecond;
+    public double XAtTime(double seconds) => LaneStart + (seconds - _timeOrigin) * _pixelsPerSecond;
 
-    public double TimeAtX(double x) => _timeOrigin + (x - LabelWidth) / _pixelsPerSecond;
+    public double TimeAtX(double x) => _timeOrigin + (x - LaneStart) / _pixelsPerSecond;
 
     /// <summary>블록의 중심(컨트롤 좌표). 행이 안 보이면 null.</summary>
     public Point? BlockPosition(DopeRow row, DopeBlock block)
@@ -332,10 +347,11 @@ public sealed class DopeSheetView : Control
             }
         }
 
-        double width = Math.Max(1, Bounds.Width - LabelWidth);
+        double width = Math.Max(1, Bounds.Width - LaneStart);
         const double padding = 28;
         _pixelsPerSecond = Math.Clamp((width - padding * 2) / end, GraphCamera.MinPixelsPerSecond, GraphCamera.MaxPixelsPerSecond);
         _timeOrigin = -padding / _pixelsPerSecond;
+        TimeAxisChanged?.Invoke(this, EventArgs.Empty);
         _fitted = Bounds.Width > 0;
         InvalidateVisual();
     }
@@ -468,10 +484,11 @@ public sealed class DopeSheetView : Control
     public override void Render(DrawingContext context)
     {
         context.FillRectangle(Background, new Rect(Bounds.Size));
-        context.FillRectangle(LabelBackground, new Rect(0, 0, LabelWidth, Bounds.Height));
+        context.FillRectangle(LabelBackground, new Rect(0, 0, LaneStart, Bounds.Height));
 
         DrawRuler(context);
         DrawRange(context);
+        DrawCurrentTime(context);
 
         MotionAsset? motion = Motion;
 
@@ -497,12 +514,16 @@ public sealed class DopeSheetView : Control
             }
 
             string prefix = row.Level == DopeRowLevel.Node ? (_collapsed.Contains(row.Node) ? "▸ " : "▾ ") : "";
-            DrawLabel(context, prefix + row.Label, new Point(8 + row.Depth * 14, rect.Y + 4), row.Level == DopeRowLevel.Component ? DimLabelBrush : LabelBrush);
+            bool active = row.Curve is { } curve && ActiveCurves.Contains(curve);
+            if (active) context.FillRectangle(EditorMarkers.Accent, new Rect(0, rect.Y, 3, rect.Height));
+            using (context.PushClip(new Rect(0, rect.Y, LaneStart, rect.Height)))
+                DrawLabel(context, prefix + row.Label, new Point(8 + row.Depth * 14, rect.Y + 4),
+                    active ? EditorMarkers.Accent : row.Level == DopeRowLevel.Component ? DimLabelBrush : LabelBrush);
         }
 
         using (context.PushClip(LaneRect))
         {
-            DrawCurrentTime(context);
+
 
             for (int i = 0; i < _rows.Count; i++)
             {
@@ -555,12 +576,7 @@ public sealed class DopeSheetView : Control
         switch (level)
         {
             case DopeRowLevel.Component:
-                var diamond = new PolylineGeometry(new[]
-                {
-                    new Point(center.X, center.Y - 6), new Point(center.X + 6, center.Y),
-                    new Point(center.X, center.Y + 6), new Point(center.X - 6, center.Y), new Point(center.X, center.Y - 6),
-                }, true);
-                context.DrawGeometry(brush, null, diamond);
+                EditorMarkers.Diamond(context, center, 6, brush);
                 break;
             case DopeRowLevel.Channel:
                 context.FillRectangle(brush, new Rect(center.X - 4, center.Y - 6, 8, 12));
@@ -616,8 +632,9 @@ public sealed class DopeSheetView : Control
 
     private void DrawCurrentTime(DrawingContext context)
     {
+        EditorMarkers.Brackets(context, RulerRect, XAtTime(RangeStart), XAtTime(RangeEnd));
         double x = XAtTime(_currentTime);
-        context.DrawLine(CurrentTimePen, new Point(x, RulerHeight), new Point(x, Bounds.Height));
+        EditorMarkers.Playhead(context, new Rect(LaneStart, 0, LaneRect.Width, Bounds.Height), x, _currentTime, TimeDisplay);
     }
 
     private static void DrawLabel(DrawingContext context, string text, Point at, IBrush brush)
@@ -635,7 +652,7 @@ public sealed class DopeSheetView : Control
     {
         int index = RowIndexAt(at.Y);
 
-        if (index >= 0 && at.X >= LabelWidth)
+        if (index >= 0 && at.X >= LaneStart)
         {
             DopeRow candidate = _rows[index];
 
@@ -669,7 +686,7 @@ public sealed class DopeSheetView : Control
         _dragNow = position;
         _dragMoved = false;
 
-        if (point.Properties.IsMiddleButtonPressed || (point.Properties.IsLeftButtonPressed && alt && position.X < LabelWidth))
+        if (point.Properties.IsMiddleButtonPressed || (point.Properties.IsLeftButtonPressed && alt && position.X < LaneStart))
         {
             StartDrag(Drag.Pan, e);
             _panStartOrigin = _timeOrigin;
@@ -710,7 +727,7 @@ public sealed class DopeSheetView : Control
         }
 
         // 라벨 열: 노드 행은 접기/펼치기.
-        if (position.X < LabelWidth)
+        if (position.X < LaneStart)
         {
             int index = RowIndexAt(position.Y);
 
@@ -790,7 +807,15 @@ public sealed class DopeSheetView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (!_interaction.Owns(e.Pointer)) return;
+        if (!_interaction.Owns(e.Pointer))
+        {
+            var at = e.GetPosition(this);
+            int index = at.X < LaneStart ? RowIndexAt(at.Y) : -1;
+            string? tip = index >= 0 && _rows[index].Curve is { } curve
+                ? $"{curve.Node} · {ChannelKindLabel.Of(curve.Kind)} {curve.Axis}" : null;
+            if (!Equals(ToolTip.GetTip(this), tip)) ToolTip.SetTip(this, tip);
+            return;
+        }
 
         if (_drag == Drag.None)
         {
@@ -815,6 +840,7 @@ public sealed class DopeSheetView : Control
                 break;
             case Drag.Pan:
                 _timeOrigin = _panStartOrigin - dx / _pixelsPerSecond;
+                TimeAxisChanged?.Invoke(this, EventArgs.Empty);
                 break;
             case Drag.Blocks:
             case Drag.Duplicate:
@@ -912,7 +938,8 @@ public sealed class DopeSheetView : Control
         double anchorX = e.GetPosition(this).X;
         double anchorTime = TimeAtX(anchorX);
         _pixelsPerSecond = Math.Clamp(_pixelsPerSecond * factor, GraphCamera.MinPixelsPerSecond, GraphCamera.MaxPixelsPerSecond);
-        _timeOrigin = anchorTime - (anchorX - LabelWidth) / _pixelsPerSecond;
+        _timeOrigin = anchorTime - (anchorX - LaneStart) / _pixelsPerSecond;
+        TimeAxisChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
         e.Handled = true;
     }
