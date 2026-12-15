@@ -72,7 +72,7 @@ public partial class MainWindow
                     return;
                 }
 
-                _session.Editor.Batch(MotionChangeKind.Structure, () =>
+                _session.Editor.AssetBatch(MotionChangeKind.Structure, () =>
                 {
                     foreach (CurveRef cr in capturedExisting)
                     {

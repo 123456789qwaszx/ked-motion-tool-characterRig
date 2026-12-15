@@ -35,6 +35,15 @@ public static class MotionDocumentJson
     // 파일은 들여쓰기와 줄바꿈을 유지한다. 메모리의 이력은 같은 모델을 공백 없는 UTF-8로만 보관한다.
     private static readonly JsonSerializerOptions SnapshotOptions = new(Options) { WriteIndented = false };
 
+    // 자산 단위 이력과 복제에는 해당 값만 사용한다. 문서 로드 정규화는 실행하지 않는다.
+    internal static byte[] Pack<T>(T asset) where T : class
+        => JsonSerializer.SerializeToUtf8Bytes(asset, SnapshotOptions);
+
+    internal static T Unpack<T>(ReadOnlySpan<byte> bytes) where T : class
+        => JsonSerializer.Deserialize<T>(bytes, SnapshotOptions) ?? throw new JsonException("이력에 저장된 자산이 없습니다.");
+
+    internal static T Copy<T>(T asset) where T : class => Unpack<T>(Pack(asset));
+
     internal static byte[] Snapshot(MotionDocument document)
         => JsonSerializer.SerializeToUtf8Bytes(document, SnapshotOptions);
 

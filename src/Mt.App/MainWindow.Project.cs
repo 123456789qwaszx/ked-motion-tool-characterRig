@@ -60,7 +60,7 @@ public partial class MainWindow
             if (list.SelectedItem is not string relative) return;
             Guard("초상", () =>
             {
-                _session.Editor.Batch(MotionChangeKind.Scene, () =>
+                _session.Editor.AssetBatch(MotionChangeKind.Scene, () =>
                 {
                     _session.Editor.SetObjectCharacter(null, id, relative.Split(Path.DirectorySeparatorChar)[0]);
                     _session.SetPortrait(id, Path.Combine(root, relative));

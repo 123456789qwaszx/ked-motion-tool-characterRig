@@ -13,8 +13,6 @@ public sealed partial class MotionEditor
         private readonly Dictionary<MotionAsset, (int Channels, MotionChannelMode Mode)> _motions = new();
         private readonly Dictionary<(MotionAsset Motion, CurveRef Curve), ComponentCurve?> _before = new();
 
-        public bool Failed { get; set; }
-
         public void Track(MotionAsset motion) => _motions.TryAdd(motion, (motion.Channels.Count, motion.PreviewMode));
 
         public void Track(MotionAsset motion, CurveRef curve)
@@ -49,7 +47,6 @@ public sealed partial class MotionEditor
 
         public HistoryChange? Finish(MotionEditor editor)
         {
-            if (Failed) throw new InvalidOperationException("실패한 키 편집은 확정할 수 없습니다.");
             Normalize();
             var undo = new List<HistoryChange>();
             foreach (var ((motion, curve), before) in _before)
@@ -81,7 +78,11 @@ public sealed partial class MotionEditor
         }
     }
 
-    private void TrackCurve(MotionAsset motion, CurveRef curve) => _edit?.Keys?.Track(motion, curve);
+    private void TrackCurve(MotionAsset motion, CurveRef curve)
+    {
+        if (_edit?.Keys is { } keys) keys.Track(motion, curve);
+        else TrackAsset(motion);
+    }
 
     private void EditCurves(MotionAsset motion, IEnumerable<CurveRef> curves, Action change)
         => KeyBatch(() =>

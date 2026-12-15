@@ -66,7 +66,7 @@ public static partial class MtCli
         SceneAsset scene = (sceneName is null ? document.ActiveSceneAsset : document.FindScene(sceneName)) ?? throw new KeyNotFoundException($"씬 '{sceneName}'이 없다.");
         bool made = scene.Find(id) is null;
 
-        editor.Batch(MotionChangeKind.Scene, () =>
+        editor.AssetBatch(MotionChangeKind.Scene, () =>
         {
             if (made)
             {
@@ -131,7 +131,7 @@ public static partial class MtCli
             : null;
         int track = -1, index = -1;
 
-        editor.Batch(MotionChangeKind.Clip, () =>
+        editor.AssetBatch(MotionChangeKind.Clip, () =>
         {
             if (clip.FindRole(role) is null)
             {

@@ -857,7 +857,7 @@ public sealed partial class ViewportView
     {
         if (!manip.Key)
         {
-            _editor!.Batch(MotionChangeKind.Emoji, () =>
+            _editor!.AssetBatch(MotionChangeKind.Emoji, () =>
             {
                 foreach (EmojiManipItem item in manip.Items)
                 {

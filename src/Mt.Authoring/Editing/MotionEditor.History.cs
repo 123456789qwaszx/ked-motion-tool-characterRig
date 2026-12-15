@@ -9,11 +9,17 @@ public sealed partial class MotionEditor
     private sealed record ExternalEdit(Action Undo, Action Redo, bool SelectionOnly = false);
     private sealed record HistoryEntry(HistoryChange? Change, long Expected, long State, IReadOnlyList<ExternalEdit> Sides);
 
-    private sealed class Edit(MotionChangeKind kind, Snapshot? before, bool gesture)
+    // 가장 바깥 작업이 복원 범위를 결정한다. 첫 쓰기 이후에 범위를 넓힐 수 없다.
+    private enum EditScope { Keys, Assets, Document }
+
+    private sealed class Edit(MotionEditor editor, MotionChangeKind kind, EditScope scope, bool gesture)
     {
         public MotionChangeKind Kind { get; } = kind;
-        public Snapshot? Before { get; } = before;
-        public KeyEdit? Keys { get; } = before is null ? new KeyEdit() : null;
+        public EditScope Scope { get; } = scope;
+        public Snapshot? Before { get; } = scope == EditScope.Document ? editor.Capture() : null;
+        public KeyEdit? Keys { get; } = scope == EditScope.Keys ? new KeyEdit() : null;
+        public AssetEdit? Assets { get; } = scope == EditScope.Assets ? new AssetEdit(editor) : null;
+        public bool Failed { get; set; }
         public bool Gesture { get; } = gesture;
         public bool Previewed { get; set; }
         public List<ExternalEdit> Sides { get; } = new();
@@ -128,37 +134,37 @@ public sealed partial class MotionEditor
             edit.Sides.Add(new ExternalEdit(undo, redo, SelectionOnly: true));
     }
 
-    private void Mutate(MotionChangeKind kind, Action change) => Batch(kind, change);
-
     /// <summary>중첩된 명령은 바깥 조작의 스냅샷과 이력을 공유한다.</summary>
-    public void Batch(MotionChangeKind kind, Action change) => RunBatch(kind, change, keysOnly: false);
+    public void Batch(MotionChangeKind kind, Action change) => RunBatch(kind, change, EditScope.Document);
 
-    /// <summary>키 명령과 첫 키의 재생 기준, 선택·포즈만 묶는다. 다른 구조 변경이 필요하면 처음부터 Batch를 쓴다.</summary>
+    /// <summary>편집기 명령으로만 이루어진 자산·설정·키 변경을 한 조작으로 묶는다.</summary>
+    public void AssetBatch(MotionChangeKind kind, Action change) => RunBatch(kind, change, EditScope.Assets);
+
+    /// <summary>키 명령과 첫 키의 재생 기준, 선택·포즈만 묶는다. 구조 변경도 필요하면 AssetBatch를 쓴다.</summary>
     public void KeyBatch(Action change, MotionChangeKind kind = MotionChangeKind.Keys)
-        => RunBatch(kind, change, keysOnly: true);
+        => RunBatch(kind, change, EditScope.Keys);
 
-    private void RunBatch(MotionChangeKind kind, Action change, bool keysOnly)
+    private void RunBatch(MotionChangeKind kind, Action change, EditScope scope)
     {
         ArgumentNullException.ThrowIfNull(change);
-        if (_edit is not null)
+        if (_edit is { } edit)
         {
-            var keys = _edit.Keys;
             try
             {
-                if (!keysOnly && keys is not null)
-                    throw new InvalidOperationException("키 편집 도중에 일반 문서 변경을 시작할 수 없습니다.");
+                if (scope > edit.Scope)
+                    throw new InvalidOperationException("조작 도중에는 복원 범위를 넓힐 수 없습니다.");
                 change();
             }
             catch
             {
                 // 화면에서 안쪽 오류를 처리해도 앞서 바꾼 채널만 확정하지 않는다.
-                if (keys is not null) keys.Failed = true;
+                if (edit.Scope != EditScope.Document) edit.Failed = true;
                 throw;
             }
             return;
         }
 
-        Begin(kind, gesture: false, keysOnly);
+        Begin(kind, gesture: false, scope);
         try { change(); }
         catch
         {
@@ -168,15 +174,15 @@ public sealed partial class MotionEditor
         Commit();
     }
 
-    private void Begin(MotionChangeKind kind, bool gesture, bool keysOnly = false)
+    private void Begin(MotionChangeKind kind, bool gesture, EditScope scope = EditScope.Document)
     {
         if (_edit is not null || IsRestoring)
             throw new InvalidOperationException("편집 중에 다른 조작을 시작할 수 없습니다.");
 
-        _edit = new Edit(kind, keysOnly ? null : Capture(), gesture);
+        _edit = new Edit(this, kind, scope, gesture);
     }
 
-    public void BeginKeyGesture() => Begin(MotionChangeKind.Keys, gesture: true, keysOnly: true);
+    public void BeginKeyGesture() => Begin(MotionChangeKind.Keys, gesture: true, EditScope.Keys);
 
     public void BeginGesture(MotionChangeKind kind) => Begin(kind, gesture: true);
 
@@ -208,6 +214,7 @@ public sealed partial class MotionEditor
         try
         {
             if (edit.Keys is { } keys) keys.Rollback();
+            else if (edit.Assets is { } assets) assets.Rollback();
             else Restore(edit.Before!);
             _committed = null;
             for (int i = edit.Sides.Count - 1; i >= 0; i--) edit.Sides[i].Undo();
@@ -222,12 +229,13 @@ public sealed partial class MotionEditor
         HistoryChange? inverse;
         try
         {
-            if (edit.Keys is { } keys)
+            if (edit.Failed) throw new InvalidOperationException("실패한 편집은 확정할 수 없습니다.");
+            if (edit.Before is { } snapshot) inverse = FinishSnapshot(snapshot);
+            else
             {
-                inverse = keys.Finish(this);
+                inverse = edit.Keys is { } keys ? keys.Finish(this) : edit.Assets!.Finish();
                 if (inverse is not null) _committed = null;
             }
-            else inverse = FinishSnapshot(edit.Before!);
         }
         catch
         {

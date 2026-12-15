@@ -11,7 +11,7 @@ public sealed partial class MotionEditor
         var copy = MotionTransforms.Copy(source);
         if (mirror) MotionTransforms.MirrorCopy(copy);
         copy.Name = MotionNames.Unique(Document, MotionNames.Sanitize(name) + (mirror ? "_mirror" : "_copy"));
-        Mutate(MotionChangeKind.Structure, () => Document.Motions.Insert(Document.Motions.IndexOf(source) + 1, copy));
+        Mutate(MotionChangeKind.Structure, copy, () => Document.Motions.Insert(Document.Motions.IndexOf(source) + 1, copy));
         return copy.Name;
     }
 
@@ -20,7 +20,7 @@ public sealed partial class MotionEditor
         var source = RequireExported(name);
         if (source.Duration == duration) return;
         var copy = MotionTransforms.Retime(source, duration);
-        Mutate(MotionChangeKind.Metadata, () =>
+        Mutate(MotionChangeKind.Metadata, source, () =>
         {
             source.Duration = copy.Duration;
             source.Channels = copy.Channels;

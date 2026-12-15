@@ -34,7 +34,7 @@ public sealed partial class MotionEditor
             },
         };
 
-        Mutate(MotionChangeKind.Emoji, () => Document.Emojis.Add(emoji));
+        Mutate(MotionChangeKind.Emoji, emoji, () => Document.Emojis.Add(emoji));
         return emoji;
     }
 
@@ -52,7 +52,7 @@ public sealed partial class MotionEditor
         RequireNewEmojiName(start.Name);
         EmojiAsset? made = null;
 
-        Batch(MotionChangeKind.Emoji, () =>
+        AssetBatch(MotionChangeKind.Emoji, () =>
         {
             EmojiAsset emoji = AddEmoji(start.Name);
             made = emoji;
@@ -128,7 +128,7 @@ public sealed partial class MotionEditor
     public void RemoveEmoji(string name)
     {
         EmojiAsset emoji = RequireEmoji(name);
-        Mutate(MotionChangeKind.Emoji, () => Document.Emojis.Remove(emoji));
+        Mutate(MotionChangeKind.Emoji, emoji, () => Document.Emojis.Remove(emoji));
     }
 
     /// <summary>이름을 바꾼다 — 타임라인의 이름이 따라온다. 한 번 내보낸 이름은 대본이 가리키므로 바꾸지 않는 것이 규약이다(막지는 않는다).</summary>
@@ -144,7 +144,7 @@ public sealed partial class MotionEditor
 
         RequireNewEmojiName(newName);
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             emoji.Name = newName;
             emoji.Timeline.Name = EmojiAsset.TimelineNameOf(newName);
@@ -158,13 +158,11 @@ public sealed partial class MotionEditor
         EmojiAsset source = RequireEmoji(name);
         RequireNewEmojiName(newName);
 
-        var holder = new MotionDocument();
-        holder.Emojis.Add(source);
-        EmojiAsset copy = Serialization.MotionDocumentJson.Read(Serialization.MotionDocumentJson.Write(holder)).Emojis[0];
+        EmojiAsset copy = Serialization.MotionDocumentJson.Copy(source);
         copy.Name = newName;
         copy.Timeline.Name = EmojiAsset.TimelineNameOf(newName);
 
-        Mutate(MotionChangeKind.Emoji, () => Document.Emojis.Insert(Document.Emojis.IndexOf(source) + 1, copy));
+        Mutate(MotionChangeKind.Emoji, copy, () => Document.Emojis.Insert(Document.Emojis.IndexOf(source) + 1, copy));
         return copy;
     }
 
@@ -173,7 +171,7 @@ public sealed partial class MotionEditor
     {
         EmojiAsset emoji = RequireEmoji(name);
         RequireFinite(x, y);
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             emoji.OffsetX = x;
             emoji.OffsetY = y;
@@ -192,7 +190,7 @@ public sealed partial class MotionEditor
             return;
         }
 
-        Mutate(MotionChangeKind.Emoji, () => emoji.FixedSide = fixedSide);
+        Mutate(MotionChangeKind.Emoji, emoji, () => emoji.FixedSide = fixedSide);
     }
 
     // ── 리그 ──────────────────────────────────────────────────────────
@@ -204,7 +202,7 @@ public sealed partial class MotionEditor
         RequireNewRigName(emoji, rigName);
 
         var rig = new EmojiRigAsset { Name = rigName, Images = images?.ToList() ?? new List<string>() };
-        Mutate(MotionChangeKind.Emoji, () => emoji.Rigs.Add(rig));
+        Mutate(MotionChangeKind.Emoji, emoji, () => emoji.Rigs.Add(rig));
         return rig;
     }
 
@@ -215,7 +213,7 @@ public sealed partial class MotionEditor
         EmojiRigAsset rig = RequireRig(emoji, rigName);
         string node = EmojiRigFrame.RigNode(rigName, "");
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             emoji.Rigs.Remove(rig);
             emoji.Timeline.Channels.RemoveAll(c => c.Node.StartsWith(node, StringComparison.Ordinal));
@@ -238,7 +236,7 @@ public sealed partial class MotionEditor
         string oldHead = EmojiRigFrame.RigNode(rigName, "");
         string newHead = EmojiRigFrame.RigNode(newName, "");
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             rig.Name = newName;
 
@@ -256,7 +254,7 @@ public sealed partial class MotionEditor
         EmojiRigAsset rig = RequireRig(emoji, rigName);
         int target = Math.Clamp(index, 0, emoji.Rigs.Count - 1);
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             emoji.Rigs.Remove(rig);
             emoji.Rigs.Insert(target, rig);
@@ -275,7 +273,7 @@ public sealed partial class MotionEditor
             throw new InvalidOperationException("기본 배율은 0일 수 없다 — 그림이 사라진다.");
         }
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             rig.PlaceX = x;
             rig.PlaceY = y;
@@ -297,7 +295,7 @@ public sealed partial class MotionEditor
             return;
         }
 
-        Mutate(MotionChangeKind.Emoji, () => rig.Upright = upright);
+        Mutate(MotionChangeKind.Emoji, emoji, () => rig.Upright = upright);
     }
 
     /// <summary>리그의 그림들(문서 기준 경로) — 첫 장이 기본 스프라이트. 그림 바꾸기 키는 몇 번째인가로 가리키므로 순서를 바꾸면 키가 다른 장을 가리킨다.</summary>
@@ -313,7 +311,7 @@ public sealed partial class MotionEditor
             throw new InvalidOperationException("빈 그림 경로는 둘 수 없다.");
         }
 
-        Mutate(MotionChangeKind.Emoji, () => rig.Images = list);
+        Mutate(MotionChangeKind.Emoji, emoji, () => rig.Images = list);
     }
 
     /// <summary>
@@ -450,7 +448,7 @@ public sealed partial class MotionEditor
         RequireSpanRange(start, end);
 
         var span = new EmojiSpan { Name = spanName, Start = start, End = end };
-        Mutate(MotionChangeKind.Emoji, () => emoji.Spans.Add(span));
+        Mutate(MotionChangeKind.Emoji, emoji, () => emoji.Spans.Add(span));
         return span;
     }
 
@@ -470,7 +468,7 @@ public sealed partial class MotionEditor
         (int start, int end) = EmojiLife.Suggest(emoji, role);
         var span = new EmojiSpan { Name = EmojiLife.FreeSpanName(emoji, role), Start = start, End = end };
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             emoji.Spans.Add(span);
 
@@ -496,7 +494,7 @@ public sealed partial class MotionEditor
         EmojiSpan span = RequireSpan(emoji, spanName);
         RequireSpanRange(start, end);
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             span.Start = start;
             span.End = end;
@@ -517,7 +515,7 @@ public sealed partial class MotionEditor
 
         RequireNewSpanName(emoji, newName);
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             span.Name = newName;
             emoji.In = Follow(emoji.In);
@@ -534,7 +532,7 @@ public sealed partial class MotionEditor
         EmojiAsset emoji = RequireEmoji(emojiName);
         EmojiSpan span = RequireSpan(emoji, spanName);
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             emoji.Spans.Remove(span);
             emoji.In = Drop(emoji.In);
@@ -561,7 +559,7 @@ public sealed partial class MotionEditor
             }
         }
 
-        Mutate(MotionChangeKind.Emoji, () =>
+        Mutate(MotionChangeKind.Emoji, emoji, () =>
         {
             emoji.In = @in;
             emoji.Hold = hold;

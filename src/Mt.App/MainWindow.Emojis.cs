@@ -611,7 +611,7 @@ public partial class MainWindow
             name = $"emoji_{i.ToString(CultureInfo.InvariantCulture)}";
         }
 
-        _session.Editor.Batch(MotionChangeKind.Emoji, () =>
+        _session.Editor.AssetBatch(MotionChangeKind.Emoji, () =>
         {
             _session.Editor.AddEmoji(name);
             _session.Editor.AddEmojiRig(name, "body");
@@ -673,7 +673,7 @@ public partial class MainWindow
             return;
         }
 
-        _session.Editor.Batch(MotionChangeKind.Emoji, () =>
+        _session.Editor.AssetBatch(MotionChangeKind.Emoji, () =>
         {
             foreach (string rig in rigs)
             {

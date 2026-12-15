@@ -564,7 +564,7 @@ public partial class MainWindow
         SceneObject? o = _viewport.SelectedObject;
         string clipName = clip.Name;
 
-        _session.Editor.Batch(MotionChangeKind.Clip, () =>
+        _session.Editor.AssetBatch(MotionChangeKind.Clip, () =>
         {
             _session.Editor.AddClipRole(clipName, role, o?.Rig ?? SceneObject.DefaultRig, o?.Id);
             _session.Editor.AddClipTrack(clipName, role);

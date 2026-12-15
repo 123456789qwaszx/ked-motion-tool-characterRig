@@ -44,6 +44,7 @@ public class EmojiShellTests
             editor.AddMotion("nod", "character", 0.6f);
             window.SelectMotion("nod");
 
+            var io = editor.SnapshotIo;
             string name = window.AddEmojiFromForm();
 
             Assert.Equal("emoji", name);
@@ -68,6 +69,7 @@ public class EmojiShellTests
             Assert.Null(window.SelectedEmoji);
             Assert.Null(window.Viewport.EmojiName);
             Assert.Equal("nod", window.Graph.MotionName);
+            Assert.Equal(io, editor.SnapshotIo);
         });
     }
 

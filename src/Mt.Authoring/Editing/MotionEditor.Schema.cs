@@ -10,7 +10,7 @@ public sealed partial class MotionEditor
     public void SetBuiltOn(SchemaPrint print)
     {
         ArgumentNullException.ThrowIfNull(print);
-        Mutate(MotionChangeKind.Document, () => Document.BuiltOn = print);
+        MutateSettings(() => Document.BuiltOn = Serialization.MotionDocumentJson.Copy(print));
     }
 
     /// <summary>
@@ -22,7 +22,7 @@ public sealed partial class MotionEditor
         ArgumentNullException.ThrowIfNull(diff);
         int changed = 0;
 
-        Batch(MotionChangeKind.Document, () =>
+        AssetBatch(MotionChangeKind.Document, () =>
         {
             foreach (SchemaRigDiff rig in diff.Rigs)
             {
@@ -40,8 +40,10 @@ public sealed partial class MotionEditor
     {
         int changed = 0;
 
-        foreach (ChannelAsset channel in Document.Motions.Where(m => Same(m.Rig, rig)).SelectMany(m => m.Channels).Where(c => Same(c.Node, from)))
+        foreach (var motion in Document.Motions.Where(m => Same(m.Rig, rig)))
+        foreach (var channel in motion.Channels.Where(c => Same(c.Node, from)))
         {
+            TrackAsset(motion);
             channel.Node = to;
             changed++;
         }

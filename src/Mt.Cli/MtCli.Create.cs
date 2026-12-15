@@ -173,7 +173,7 @@ public static partial class MtCli
             tangent = TangentMode.Step;
         }
 
-        editor.Batch(MotionChangeKind.Keys, () =>
+        editor.AssetBatch(MotionChangeKind.Keys, () =>
         {
             if (document.Find(motionName)!.FindChannel(node, kind) is null)
             {

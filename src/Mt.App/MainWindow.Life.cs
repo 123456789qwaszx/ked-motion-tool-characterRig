@@ -206,7 +206,7 @@ public partial class MainWindow
             EmojiSpan? span = null;
             int laid = 0;
 
-            editor.Batch(MotionChangeKind.Structure, () =>
+            editor.AssetBatch(MotionChangeKind.Structure, () =>
             {
                 span = MoveSpan(emoji, move) ?? editor.AddEmojiLifeSpan(emoji.Name, EmojiMoves.Role(move));
                 laid = editor.LayEmojiMove(emoji.Name, targets, move, span.Start, Math.Min(span.End, emoji.LastFrame), frame);

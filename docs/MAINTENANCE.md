@@ -4,7 +4,7 @@
 
 [애니메이터 작업 흐름 검증](QA-ANIMATOR.md)에서 복구·삭제·키 선택 문제의 재현 절차와 Q01~Q04 수정 후 검증 결과를 확인한다.
 
-[R01 조사](HISTORY-AUDIT.md)에서 재현한 붙여넣기와 키 변환 후 선택 오류는 R04에서 수정했다. [이력 설계와 R04~R05 검증 결과](HISTORY-DESIGN.md)에서 이전 범위와 다음 단계의 검사 기준을 확인한다.
+[R01 조사](HISTORY-AUDIT.md)에서 재현한 붙여넣기와 키 변환 후 선택 오류는 R04에서 수정했다. [이력 설계와 R04~R06 검증 결과](HISTORY-DESIGN.md)에서 이전 범위와 다음 단계의 검사 기준을 확인한다.
 
 ## 1. 빌드 · 테스트 · CI
 
@@ -19,6 +19,12 @@ dotnet test KedMotionTool.sln -c Release --no-build
 [일반 CI](../.github/workflows/test.yml)는 `dev`와 `main`의 푸시 및 PR에서 Ubuntu로 검증한다. [릴리스 작업](../.github/workflows/release.yml)은 `v*` 태그에서 Linux 테스트 후 Windows용 실행 파일을 게시하고 ZIP과 `release.json`을 만든다. Windows에서 앱을 직접 실행하는 검증은 [수동 점검](HANDOFF.md#6-검증-범위)으로 남는다.
 
 ### 검증 기준
+
+2026-12-16 · R06 · Linux x64 · .NET SDK 10.0.405 · Release. 빌드 경고와 오류는 0건이다. Core 613건, Authoring 490건, App 266건으로 1,370건 중 1,369건 통과, 건너뜀 0건이다. 기존 창 전달 1건은 실패했다. 이 환경에서 Unix 소켓 생성 자체가 `EPERM`으로 거부된다. Skia를 켜고 별도로 실행한 클립·이모지·프로젝트·저장 및 편집 흐름 검사 25건은 모두 통과했다. 이 수는 전체에 중복 합산하지 않았다.
+
+[자산 이력 검사](../tests/Mt.Authoring.Tests/AssetHistoryTests.cs)를 추가했다. 공개 편집 명령을 추가할 때는 키 또는 자산 검사에 실제로 값이 바뀌는 사례를 넣고 명령 수를 갱신한다. [85개 명령의 보관 범위](HISTORY-DESIGN.md#r06-결과)와 [측정 조건](PERFORMANCE.md)을 함께 확인한다.
+
+### R05 검증 기록
 
 2026-12-16 · R05 · Linux x64 · .NET SDK 10.0.405 · Release. 경고·오류 없이 빌드했다. Core 613건, Authoring 418건, App 266건이 통과했다. 총 1,298건 중 1,297건 통과, 건너뜀 0건이다. 이 환경의 Unix 소켓 생성이 거부되어 기존 창 전달 검사 1건은 계속 실패했다. Skia를 켜고 별도 실행한 선택·충돌·트윈·핸들·포즈·복구와 전송 검사 26건은 모두 통과했다. [편집 비용과 실제 입력 비교](PERFORMANCE.md)에 측정 조건과 결과를 정리했다.
 
@@ -50,7 +56,7 @@ dotnet test KedMotionTool.sln -c Release --no-build -m:1
 
 ```sh
 # 묶음 편집 실패, 제스처 취소, 이력 복원, 키 검색과 재선택
-dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~KeyHistoryTests|FullyQualifiedName~MixedHistoryTests|FullyQualifiedName~HistoryStabilityTests|FullyQualifiedName~KeyLookupTests'
+dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~AssetHistoryTests|FullyQualifiedName~KeyHistoryTests|FullyQualifiedName~MixedHistoryTests|FullyQualifiedName~HistoryStabilityTests|FullyQualifiedName~KeyLookupTests'
 
 # 게임 파일 반영, 파일 교체, 무대 등가와 릴리스 정보
 dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~GameDeliveryTests|FullyQualifiedName~AtomicFileTests|FullyQualifiedName~StageParityTests|FullyQualifiedName~ReleaseManifestTests'
@@ -152,7 +158,7 @@ dotnet test tests/Mt.App.Tests -c Release --no-build --filter 'FullyQualifiedNam
 ## 3. 깨면 안 되는 불변식
 
 1. **저작본 변경은 `MotionEditor`를 거친다.** 그래프와 뷰포트의 드래그는 임시 결과를 표시하고 놓을 때 편집을 확정한다. 트윈 슬라이더처럼 문서에 중간값을 적용하는 조작은 제스처로 묶는다.
-2. **조작 하나를 이력 한 칸으로 묶는다.** 키 명령은 `KeyBatch`, 일반 문서 변경이 섞이면 `Batch`, 키 없는 포즈는 `RecordExternal`, 트윈 조작은 `BeginKeyGesture`와 `EndGesture`를 사용한다. 취소할 때는 `CancelGesture`로 복원한다. [이력과 저장 상태](ARCHITECTURE.md#3-실행-취소와-문서-교체)를 참고한다.
+2. **조작 하나를 이력 한 칸으로 묶는다.** 키 명령은 `KeyBatch`, 구조·설정 명령이 섞이면 `AssetBatch`, 모델에 직접 쓰는 경우에만 `Batch`, 키 없는 포즈는 `RecordExternal`, 트윈 조작은 `BeginKeyGesture`와 `EndGesture`를 사용한다. 취소할 때는 `CancelGesture`로 복원한다. [이력과 저장 상태](ARCHITECTURE.md#3-실행-취소와-문서-교체)를 참고한다.
 3. **Core 사본(`src/Ked.Presentation.Core`)은 고치지 않는다.** 소비자 쪽에서 적응한다. 필요한 것은 런타임(`ked-presentation-runtime`)에서 먼저 정한다. 동기화 절차는 `src/Ked.Presentation.Core/vendoring.md`.
 4. **산출물 등가.** `MotionsJson` 쓰기는 정규 직렬화(§5)이고 유니티 `MotionClipExporter`와 바이트까지 같아야 한다. `MotionsJsonTests.nod_bow를_편집기로_지어_내보내면_Unity_산출물과_바이트까지_같다`가 심판이다.
 5. **보이는 것 = 재생하는 것.** 뷰포트 포즈는 코어 `MotionMath.Compose`·`StageState` 폴드 함수로만 만든다. 화면용 근사 수식을 두지 않는다.

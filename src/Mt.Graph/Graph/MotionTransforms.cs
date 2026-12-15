@@ -15,19 +15,22 @@ public static class MotionTransforms
                 if (channel.Get(axis) != null) yield return new(channel.Node, channel.Kind, axis);
     }
 
-    public static MotionAsset Copy(MotionAsset source)
+    public static ChannelAsset CopyChannel(ChannelAsset source)
     {
         static ComponentCurve? CopyCurve(ComponentCurve? curve) => curve == null ? null :
             new ComponentCurve { Keys = curve.Keys.Select(MotionKeyEdits.Clone).ToList() };
-        return new MotionAsset
+        return new ChannelAsset
         {
-            Name = source.Name, Rig = source.Rig, End = source.End, Duration = source.Duration, PreviewMode = source.PreviewMode,
-            Channels = source.Channels.Select(c => new ChannelAsset
-            {
-                Node = c.Node, Kind = c.Kind, X = CopyCurve(c.X), Y = CopyCurve(c.Y), Z = CopyCurve(c.Z)
-            }).ToList()
+            Node = source.Node, Kind = source.Kind,
+            X = CopyCurve(source.X), Y = CopyCurve(source.Y), Z = CopyCurve(source.Z),
         };
     }
+
+    public static MotionAsset Copy(MotionAsset source) => new()
+    {
+        Name = source.Name, Rig = source.Rig, End = source.End, Duration = source.Duration, PreviewMode = source.PreviewMode,
+        Channels = source.Channels.ConvertAll(CopyChannel),
+    };
 
     public static void MirrorCopy(MotionAsset copy)
     {

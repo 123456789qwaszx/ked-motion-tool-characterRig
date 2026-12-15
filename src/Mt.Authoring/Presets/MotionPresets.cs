@@ -98,7 +98,7 @@ public static class MotionPresets
         string name = MotionNames.Unique(editor.Document, preset.Id);
         MotionChannelMode previewMode = resolved.Count > 0 ? resolved[0].Controller.Group.Mode : MotionChannelMode.Relative;
 
-        editor.Batch(MotionChangeKind.Structure, () =>
+        editor.AssetBatch(MotionChangeKind.Structure, () =>
         {
             editor.AddMotion(name, rig, preset.Duration, preset.End, previewMode);
 

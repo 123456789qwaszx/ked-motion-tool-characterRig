@@ -614,6 +614,7 @@ public class ClipShellTests
                 timeline.PlaceMotion(1, "nod", 0.5);
                 Assert.Equal(2, ClipTiming.UsesOf(editor.Document, "nod"));
 
+                var io = editor.SnapshotIo;
                 long revision = editor.Revision;
                 string? copy = timeline.MakeSelectedUnique();
                 Assert.Equal("nod_clip", copy);
@@ -635,6 +636,12 @@ public class ClipShellTests
                 Assert.Null(editor.Document.Find("nod_clip"));
                 Assert.Equal(new[] { ("nod", 0.5f) }, Blocks(window, 1));
                 Assert.Equal("nod", window.Graph.MotionName);
+                editor.Redo();
+                editor.Redo();
+                Assert.Equal("nod_clip", window.Graph.MotionName);
+                window.Viewport.ScrubTo(0.8);
+                Assert.Equal(-40f, MoveYOf(window, "s2"), 2);
+                Assert.Equal(io, editor.SnapshotIo);
             }
             finally
             {

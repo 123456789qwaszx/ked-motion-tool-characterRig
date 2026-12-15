@@ -34,12 +34,12 @@ public sealed partial class MotionEditor
         }
     }
 
-    // 이름 변경과 문서 복원을 넘어 같은 모션을 찾되, 이력이 모델 자체를 붙잡지는 않는다.
-    private sealed class MotionToken { }
-    private readonly ConditionalWeakTable<MotionAsset, MotionToken> _tokens = new();
-    private MotionToken TokenOf(MotionAsset motion) => _tokens.GetValue(motion, static _ => new MotionToken());
+    // 이름 변경과 문서 복원을 넘어 같은 자산을 찾되, 이력이 모델 자체를 붙잡지는 않는다.
+    private sealed class AssetToken { }
+    private readonly ConditionalWeakTable<object, AssetToken> _tokens = new();
+    private AssetToken TokenOf(object asset) => _tokens.GetValue(asset, static _ => new AssetToken());
 
-    private sealed record Snapshot(byte[] Bytes, MotionToken[] Tokens) : HistoryChange
+    private sealed record Snapshot(byte[] Bytes, AssetToken[] Tokens) : HistoryChange
     {
         public override HistoryChange Apply(MotionEditor editor)
         {
@@ -54,10 +54,13 @@ public sealed partial class MotionEditor
     private int _restoreCount;
     internal (int Writes, int Reads) SnapshotIo => (SnapshotCount, _restoreCount);
 
+    private static IEnumerable<object> Identities(MotionDocument doc)
+        => doc.AllMotions.Cast<object>().Concat(doc.Scenes).Concat(doc.Clips);
+
     private Snapshot Capture()
     {
         SnapshotCount++;
-        return new Snapshot(MotionDocumentJson.Snapshot(Document), Document.AllMotions.Select(TokenOf).ToArray());
+        return new Snapshot(MotionDocumentJson.Snapshot(Document), Identities(Document).Select(TokenOf).ToArray());
     }
 
     private void Restore(Snapshot snapshot)
@@ -68,14 +71,14 @@ public sealed partial class MotionEditor
         Document = restored;
     }
 
-    private void BindTokens(MotionDocument document, MotionToken[] tokens)
+    private void BindTokens(MotionDocument document, AssetToken[] tokens)
     {
         int index = 0;
-        foreach (var motion in document.AllMotions)
-            _tokens.AddOrUpdate(motion, tokens[index++]);
+        foreach (var asset in Identities(document))
+            _tokens.AddOrUpdate(asset, tokens[index++]);
     }
 
-    private readonly record struct MotionTarget(string Name, MotionToken Token)
+    private readonly record struct MotionTarget(string Name, AssetToken Token)
     {
         public MotionAsset Resolve(MotionEditor editor)
         {

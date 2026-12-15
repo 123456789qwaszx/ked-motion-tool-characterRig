@@ -8,8 +8,8 @@ namespace Mt.Authoring.Editing;
 /// 문서를 바꾸는 유일한 통로.
 ///
 /// 화면들은 서로 이야기하지 않는다 — 전부 여기에 의도를 전달하고 <see cref="Changed"/>를 듣고 다시 그린다.
-/// 길이와 키 편집은 전후 값을 기록하고, 일반 묶음과 구조 변경은 문서 스냅샷을 쓴다.
-/// 두 형식 모두 같은 이력에서 사용자 조작 하나를 한 칸으로 다룬다.
+/// 길이와 키는 변경 값, 구조 편집은 영향받은 자산만 기록한다. 임의 쓰기가 가능한 Batch는 문서 스냅샷을 쓴다.
+/// 같은 이력에서 사용자 조작 하나를 한 칸으로 다룬다.
 ///
 /// 명령은 모델을 고치되 **규칙을 강제하지 않는다** — 키를 길이 밖에 두거나 relative 첫 키를 0 아닌 값으로 두는 것은
 /// 편집 중 자연스러운 중간 상태다. 어긋남은 <c>MotionValidator</c>가 계속 알리고, 내보내기만 막는다.
@@ -54,10 +54,10 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     // ── 문서 ──────────────────────────────────────────────────────────
 
     public void SetRigSchemas(string path, string sha256)
-        => Mutate(MotionChangeKind.Document, () => Document.RigSchemas = new RigSchemasReference { Path = path, Sha256 = sha256 });
+        => MutateSettings(() => Document.RigSchemas = new RigSchemasReference { Path = path, Sha256 = sha256 });
 
     public void SetBaseResolution(string? path)
-        => Mutate(MotionChangeKind.Document, () => Document.BaseResolution = path is null ? null : new FileReference { Path = path });
+        => MutateSettings(() => Document.BaseResolution = path is null ? null : new FileReference { Path = path });
 
     // ── 씬 ────────────────────────────────────────────────────────────
 
@@ -115,7 +115,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         RequireLayer(layer);
 
         var o = new SceneObject { Id = id, Rig = rig, Layer = layer, Stage = stage };
-        Mutate(MotionChangeKind.Scene, () => scene.Objects.Add(o));
+        Mutate(MotionChangeKind.Scene, scene, () => scene.Objects.Add(o));
         return o;
     }
 
@@ -125,7 +125,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         SceneAsset scene = RequireScene(sceneName);
         SceneObject o = RequireObject(scene, id);
 
-        Mutate(MotionChangeKind.Scene, () => scene.Objects.Remove(o));
+        Mutate(MotionChangeKind.Scene, scene, () => scene.Objects.Remove(o));
     }
 
     /// <summary>이름(id) 바꾸기.</summary>
@@ -148,7 +148,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         }
 
         // 이 오브젝트에 묶인 클립 배역도 같은 칸에서 따라온다 — 이름만 바꿨는데 묶임이 끊기지 않게.
-        Mutate(MotionChangeKind.Scene, () =>
+        Mutate(MotionChangeKind.Scene, scene, () =>
         {
             o.Id = newId;
             RetargetClipObjects(scene, id, newId);
@@ -171,6 +171,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             PositionX = source.PositionX,
             PositionY = source.PositionY,
             RotationZ = source.RotationZ,
+            Character = source.Character,
             Portrait = source.Portrait,
             Visible = source.Visible,
             Place = source.Place,
@@ -178,7 +179,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         };
 
         int at = scene.Objects.IndexOf(source) + 1;
-        Mutate(MotionChangeKind.Scene, () => scene.Objects.Insert(at, copy));
+        Mutate(MotionChangeKind.Scene, scene, () => scene.Objects.Insert(at, copy));
         return copy;
     }
 
@@ -230,7 +231,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             return;
         }
 
-        Mutate(MotionChangeKind.Scene, () =>
+        Mutate(MotionChangeKind.Scene, scene, () =>
         {
             o.PositionX = x;
             o.PositionY = y;
@@ -247,7 +248,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
 
         if (o.Character != key)
         {
-            Mutate(MotionChangeKind.Scene, () => o.Character = key);
+            Mutate(MotionChangeKind.Scene, scene, () => o.Character = key);
         }
     }
 
@@ -260,7 +261,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
 
         if (o.Layer != layer)
         {
-            Mutate(MotionChangeKind.Scene, () => o.Layer = layer);
+            Mutate(MotionChangeKind.Scene, scene, () => o.Layer = layer);
         }
     }
 
@@ -271,7 +272,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
 
         if (o.Visible != visible)
         {
-            Mutate(MotionChangeKind.Scene, () => o.Visible = visible);
+            Mutate(MotionChangeKind.Scene, scene, () => o.Visible = visible);
         }
     }
 
@@ -286,7 +287,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             return;
         }
 
-        Mutate(MotionChangeKind.Scene, () =>
+        Mutate(MotionChangeKind.Scene, scene, () =>
         {
             camera.Zoom = zoom;
             camera.PanX = panX;
@@ -307,7 +308,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
 
         if (o.Stage != stage)
         {
-            Mutate(MotionChangeKind.Scene, () => o.Stage = stage);
+            Mutate(MotionChangeKind.Scene, scene, () => o.Stage = stage);
         }
     }
 
@@ -331,7 +332,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
 
         if (o.Place != point || o.PlaceFocus != focus)
         {
-            Mutate(MotionChangeKind.Scene, () =>
+            Mutate(MotionChangeKind.Scene, scene, () =>
             {
                 o.Place = point;
                 o.PlaceFocus = focus;
@@ -349,7 +350,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
 
         if (o.Portrait != path)
         {
-            Mutate(MotionChangeKind.Scene, () => o.Portrait = path);
+            Mutate(MotionChangeKind.Scene, scene, () => o.Portrait = path);
         }
     }
 
@@ -376,14 +377,14 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         }
 
         var motion = new MotionAsset { Name = name, Rig = rig, Duration = duration, End = end, PreviewMode = previewMode };
-        Mutate(MotionChangeKind.Structure, () => Document.Motions.Add(motion));
+        Mutate(MotionChangeKind.Structure, motion, () => Document.Motions.Add(motion));
         return motion;
     }
 
     public void RemoveMotion(string name)
     {
         MotionAsset motion = RequireExported(name);
-        Mutate(MotionChangeKind.Structure, () => Document.Motions.Remove(motion));
+        Mutate(MotionChangeKind.Structure, motion, () => Document.Motions.Remove(motion));
     }
 
     public void RenameMotion(string name, string newName)
@@ -407,7 +408,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         }
 
         // 이 모션을 쓰는 클립 블록의 참조도 같은 칸에서 따라온다.
-        Mutate(MotionChangeKind.Metadata, () =>
+        MutateHeader(motion, () =>
         {
             motion.Name = newName;
             RetargetClipMotions(name, newName);
@@ -421,14 +422,14 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     public void SetDuration(string name, float seconds)
     {
         MotionAsset motion = Require(name);
-        if (_edit is not null) Mutate(MotionChangeKind.Metadata, () => motion.Duration = seconds);
+        if (_edit is not null) Mutate(MotionChangeKind.Metadata, motion, () => motion.Duration = seconds);
         else ChangeDuration(motion, seconds);
     }
 
     public void SetEnd(string name, MotionEnd end)
     {
         MotionAsset motion = Require(name);
-        Mutate(MotionChangeKind.Metadata, () => motion.End = end);
+        MutateHeader(motion, () => motion.End = end);
     }
 
     /// <summary>뷰포트의 렌즈(relative/absolute) — 키 값은 그대로이고 산출물에도 안 나간다(mode는 motion 커맨드가 정한다).</summary>
@@ -446,7 +447,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             keys.Track(motion);
             motion.PreviewMode = mode;
         }
-        else Mutate(MotionChangeKind.Metadata, () => motion.PreviewMode = mode);
+        else MutateHeader(motion, () => motion.PreviewMode = mode);
     }
 
     // ── 채널 ──────────────────────────────────────────────────────────
@@ -462,7 +463,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         }
 
         var channel = new ChannelAsset { Node = node, Kind = kind };
-        Mutate(MotionChangeKind.Structure, () => motion.Channels.Add(channel));
+        MutateChannel(motion, channel, () => motion.Channels.Add(channel));
         return channel;
     }
 
@@ -486,7 +487,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             throw new InvalidOperationException($"모션 '{newName}'이 이미 있다 — 이름은 하나뿐이어야 한다.");
         }
 
-        List<ChannelAsset> moving = motion.Channels.Where(moveToNew).ToList();
+        List<ChannelAsset> moving = motion.Channels.Where(c => moveToNew(MotionTransforms.CopyChannel(c))).ToList();
 
         if (moving.Count == 0 || moving.Count == motion.Channels.Count)
         {
@@ -495,8 +496,9 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
 
         var created = new MotionAsset { Name = newName, Rig = motion.Rig, Duration = motion.Duration, End = motion.End, PreviewMode = newPreviewMode };
 
-        Mutate(MotionChangeKind.Structure, () =>
+        Mutate(MotionChangeKind.Structure, motion, () =>
         {
+            TrackAsset(created);
             foreach (ChannelAsset channel in moving)
             {
                 motion.Channels.Remove(channel);
@@ -513,7 +515,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     {
         MotionAsset motion = Require(name);
         ChannelAsset channel = RequireChannel(motion, node, kind);
-        Mutate(MotionChangeKind.Structure, () => motion.Channels.Remove(channel));
+        MutateChannel(motion, channel, () => motion.Channels.Remove(channel));
     }
 
     // ── 키 ────────────────────────────────────────────────────────────
@@ -818,10 +820,12 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             return imported;
         }
 
-        Mutate(MotionChangeKind.Structure, () =>
+        AssetBatch(MotionChangeKind.Structure, () =>
         {
             foreach ((int index, MotionAsset asset) in plan)
             {
+                TrackAsset(asset);
+                if (index >= 0) TrackAsset(Document.Motions[index]);
                 if (index < 0)
                 {
                     Document.Motions.Add(asset);
@@ -885,7 +889,11 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     /// </summary>
     private void StepAlwaysSteppedChannels()
     {
-        foreach (var motion in Document.AllMotions)
+        foreach (var motion in Document.AllMotions) StepAlwaysSteppedChannels(motion);
+    }
+
+    private static void StepAlwaysSteppedChannels(MotionAsset motion)
+    {
         foreach (var channel in motion.Channels)
         {
             if (!ChannelKinds.IsAlwaysStepped(channel.Kind)) continue;

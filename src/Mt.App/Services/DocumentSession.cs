@@ -369,7 +369,7 @@ public sealed partial class DocumentSession
         string? baseResolution = BaseResolutionFile.TryFindBeside(path);
 
         // 덤프 참조와 기준 해상도 참조는 한 조작 — 되돌리기 한 칸.
-        Editor.Batch(MotionChangeKind.Document, () =>
+        Editor.AssetBatch(MotionChangeKind.Document, () =>
         {
             Editor.SetRigSchemas(RelativeToDocument(path), rig.Sha256);
             RecordSchemaIfMissing(); // 이미 적힌 지문은 두고 — 다른 덤프를 실었으면 달라진 것이 보여야 한다

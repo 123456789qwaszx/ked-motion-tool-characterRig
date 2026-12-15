@@ -1,4 +1,5 @@
 using Ked.Presentation.Core;
+using Mt.Authoring.Graph;
 using Mt.Authoring.Model;
 
 namespace Mt.Authoring.Editing;
@@ -19,14 +20,14 @@ public sealed partial class MotionEditor
         RequireClipName(name);
 
         var clip = new ClipAsset { Name = name, Scene = RequireScene(sceneName).Name };
-        Mutate(MotionChangeKind.Clip, () => Document.Clips.Add(clip));
+        Mutate(MotionChangeKind.Clip, clip, () => Document.Clips.Add(clip));
         return clip;
     }
 
     public void RemoveClip(string name)
     {
         ClipAsset clip = RequireClip(name);
-        Mutate(MotionChangeKind.Clip, () => Document.Clips.Remove(clip));
+        Mutate(MotionChangeKind.Clip, clip, () => Document.Clips.Remove(clip));
     }
 
     public void RenameClip(string name, string newName)
@@ -40,7 +41,7 @@ public sealed partial class MotionEditor
         }
 
         RequireClipName(newName);
-        Mutate(MotionChangeKind.Clip, () => clip.Name = newName);
+        Mutate(MotionChangeKind.Clip, clip, () => clip.Name = newName);
     }
 
     /// <summary>길이(초). null이면 마지막 블록의 끝을 따라간다. 블록은 옮기지 않는다 — 넘치는 블록은 검증이 알린다.</summary>
@@ -53,7 +54,7 @@ public sealed partial class MotionEditor
             throw new InvalidOperationException($"클립 길이는 0 이상의 수다 ('{seconds}')");
         }
 
-        Mutate(MotionChangeKind.Clip, () => clip.Duration = seconds);
+        Mutate(MotionChangeKind.Clip, clip, () => clip.Duration = seconds);
     }
 
     // ── 배역 ──────────────────────────────────────────────────────────
@@ -72,7 +73,7 @@ public sealed partial class MotionEditor
         }
 
         var added = new ClipRole { Name = role, Rig = rig, Object = objectId };
-        Mutate(MotionChangeKind.Clip, () => clip.Roles.Add(added));
+        Mutate(MotionChangeKind.Clip, clip, () => clip.Roles.Add(added));
         return added;
     }
 
@@ -81,7 +82,7 @@ public sealed partial class MotionEditor
     {
         ClipAsset clip = RequireClip(clipName);
         ClipRole target = RequireRole(clip, role);
-        Mutate(MotionChangeKind.Clip, () =>
+        Mutate(MotionChangeKind.Clip, clip, () =>
         {
             clip.Roles.Remove(target);
             clip.Tracks.RemoveAll(t => string.Equals(t.Role, role, StringComparison.Ordinal));
@@ -91,8 +92,9 @@ public sealed partial class MotionEditor
     /// <summary>미리보기에서 이 배역을 맡을 씬 오브젝트. null이면 푼다.</summary>
     public void BindClipRole(string clipName, string role, string? objectId)
     {
-        ClipRole target = RequireRole(RequireClip(clipName), role);
-        Mutate(MotionChangeKind.Clip, () => target.Object = objectId);
+        ClipAsset clip = RequireClip(clipName);
+        ClipRole target = RequireRole(clip, role);
+        Mutate(MotionChangeKind.Clip, clip, () => target.Object = objectId);
     }
 
     // ── 트랙 ──────────────────────────────────────────────────────────
@@ -102,7 +104,7 @@ public sealed partial class MotionEditor
     {
         ClipAsset clip = RequireClip(clipName);
         RequireRole(clip, role);
-        Mutate(MotionChangeKind.Clip, () => clip.Tracks.Add(new ClipTrack { Role = role }));
+        Mutate(MotionChangeKind.Clip, clip, () => clip.Tracks.Add(new ClipTrack { Role = role }));
         return clip.Tracks.Count - 1;
     }
 
@@ -111,7 +113,7 @@ public sealed partial class MotionEditor
     {
         ClipAsset clip = RequireClip(clipName);
         ClipTrack target = RequireTrack(clip, track);
-        Mutate(MotionChangeKind.Clip, () => clip.Tracks.Remove(target));
+        Mutate(MotionChangeKind.Clip, clip, () => clip.Tracks.Remove(target));
     }
 
     // ── 블록 ──────────────────────────────────────────────────────────
@@ -127,7 +129,7 @@ public sealed partial class MotionEditor
 
         MotionAsset source = Require(motion);
         var block = new ClipBlock { At = ClampAt(at), Motion = motion, Mode = mode ?? source.PreviewMode };
-        Mutate(MotionChangeKind.Clip, () => Insert(target, block));
+        Mutate(MotionChangeKind.Clip, clip, () => Insert(target, block));
         return target.Blocks.IndexOf(block);
     }
 
@@ -137,12 +139,13 @@ public sealed partial class MotionEditor
     public int UpdateClipBlock(string clipName, int track, int index, ClipBlock value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        ClipTrack target = RequireTrack(RequireClip(clipName), track);
+        ClipAsset clip = RequireClip(clipName);
+        ClipTrack target = RequireTrack(clip, track);
         ClipBlock block = RequireBlock(target, index);
         Require(value.Motion);
         var next = new ClipBlock { At = ClampAt(value.At), Motion = value.Motion, Mode = value.Mode, Muted = value.IsMuted ? true : null, Repeat = NormalizeRepeat(value.Repeat) };
 
-        Mutate(MotionChangeKind.Clip, () =>
+        Mutate(MotionChangeKind.Clip, clip, () =>
         {
             target.Blocks.Remove(block);
             Insert(target, next);
@@ -161,7 +164,7 @@ public sealed partial class MotionEditor
         int destinationIndex = toTrack ?? track;
         ClipTrack to = RequireTrack(clip, destinationIndex);
 
-        Mutate(MotionChangeKind.Clip, () =>
+        Mutate(MotionChangeKind.Clip, clip, () =>
         {
             from.Blocks.Remove(block);
             block.At = ClampAt(at);
@@ -173,9 +176,10 @@ public sealed partial class MotionEditor
 
     public void SetClipBlockMode(string clipName, int track, int index, MotionChannelMode mode)
     {
-        ClipBlock block = RequireBlock(RequireTrack(RequireClip(clipName), track), index);
+        ClipAsset clip = RequireClip(clipName);
+        ClipBlock block = RequireBlock(RequireTrack(clip, track), index);
 
-        Mutate(MotionChangeKind.Clip, () => block.Mode = mode);
+        Mutate(MotionChangeKind.Clip, clip, () => block.Mode = mode);
     }
 
     private static int? NormalizeRepeat(int? repeat)
@@ -191,8 +195,9 @@ public sealed partial class MotionEditor
     /// <summary>블록을 끄거나 켠다 — 자리는 그대로, 적용만 빠진다(미리보기·굽기·겹침 검사). 되돌리기 한 칸.</summary>
     public void SetClipBlockMuted(string clipName, int track, int index, bool muted)
     {
-        ClipBlock block = RequireBlock(RequireTrack(RequireClip(clipName), track), index);
-        Mutate(MotionChangeKind.Clip, () => block.Muted = muted ? true : null);
+        ClipAsset clip = RequireClip(clipName);
+        ClipBlock block = RequireBlock(RequireTrack(clip, track), index);
+        Mutate(MotionChangeKind.Clip, clip, () => block.Muted = muted ? true : null);
     }
 
     /// <summary>
@@ -202,7 +207,8 @@ public sealed partial class MotionEditor
     public string MakeClipBlockUnique(string clipName, int track, int index, string newName)
     {
         ArgumentNullException.ThrowIfNull(newName);
-        ClipBlock block = RequireBlock(RequireTrack(RequireClip(clipName), track), index);
+        ClipAsset clip = RequireClip(clipName);
+        ClipBlock block = RequireBlock(RequireTrack(clip, track), index);
 
         MotionAsset source = Require(block.Motion);
 
@@ -216,12 +222,12 @@ public sealed partial class MotionEditor
             throw new InvalidOperationException($"모션 '{newName}'이 이미 있다.");
         }
 
-        // 문서의 사본에서 떼어 온다 — 원본과 객체를 나눠 갖지 않는다.
-        MotionAsset copy = Serialization.MotionDocumentJson.Read(Serialization.MotionDocumentJson.Write(Document)).Find(source.Name)!;
+        MotionAsset copy = MotionTransforms.Copy(source);
         copy.Name = newName;
 
-        Mutate(MotionChangeKind.Structure, () =>
+        Mutate(MotionChangeKind.Structure, clip, () =>
         {
+            TrackAsset(copy);
             Document.Motions.Insert(Document.Motions.IndexOf(source) + 1, copy);
             block.Motion = newName;
         });
@@ -230,19 +236,22 @@ public sealed partial class MotionEditor
 
     public void RemoveClipBlock(string clipName, int track, int index)
     {
-        ClipTrack target = RequireTrack(RequireClip(clipName), track);
+        ClipAsset clip = RequireClip(clipName);
+        ClipTrack target = RequireTrack(clip, track);
         ClipBlock block = RequireBlock(target, index);
-        Mutate(MotionChangeKind.Clip, () => target.Blocks.Remove(block));
+        Mutate(MotionChangeKind.Clip, clip, () => target.Blocks.Remove(block));
     }
 
     // ── 따라 바꾸기 — 이름을 바꾼 명령의 Mutate 안에서 부른다(같은 되돌리기 칸) ────────
 
     private void RetargetClipMotions(string name, string newName)
     {
-        foreach (ClipBlock block in Document.Clips.SelectMany(c => c.Tracks).SelectMany(t => t.Blocks))
+        foreach (var clip in Document.Clips)
+        foreach (var block in clip.Tracks.SelectMany(t => t.Blocks))
         {
             if (string.Equals(block.Motion, name, StringComparison.Ordinal))
             {
+                TrackAsset(clip);
                 block.Motion = newName;
             }
         }
@@ -264,6 +273,7 @@ public sealed partial class MotionEditor
             {
                 if (string.Equals(role.Object, id, StringComparison.Ordinal))
                 {
+                    TrackAsset(clip);
                     role.Object = newId;
                 }
             }

@@ -192,7 +192,7 @@ public static class ClipBake
 
         MotionAsset? baked = null;
 
-        editor.Batch(MotionChangeKind.Structure, () =>
+        editor.AssetBatch(MotionChangeKind.Structure, () =>
         {
             baked = editor.AddMotion(newName, actor.Rig, duration, leaves ? MotionEnd.Commit : MotionEnd.Restore, MotionChannelMode.Relative);
 
