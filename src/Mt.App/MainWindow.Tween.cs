@@ -94,10 +94,8 @@ public partial class MainWindow
         ToolTip.SetTip(_tweenOvershoot, "슬라이더가 앞 키 · 뒤 키의 값을 넘어간다 — 100% 위는 지나침(오버슈트), 0% 아래는 예비 동작(반대쪽으로 먼저)");
         ToolTip.SetTip(_tweenSlider, "앞 키(0%) ↔ 뒤 키(100%) 사이의 값을 지금 프레임에 키로 놓는다. 끄는 동안 뷰포트 · 그래프에 보이고, 놓으면 되돌리기 한 칸");
 
-        // 지금 고른 것 · 지금 프레임 · 그래프에서 고른 곡선을 따라간다.
-        _viewport.TimeChanged += (_, _) => RefreshTweenNote();
+        // 시간과 키 선택은 채널 박스 갱신에서 현재 컨트롤러를 반영한 뒤 함께 읽는다.
         _viewport.EmojiRigPicked += (_, _) => RefreshTweenNote();
-        _graph.SelectionChanged += (_, _) => RefreshTweenNote();
     }
 
     private void OpenTween()
@@ -390,11 +388,8 @@ public partial class MainWindow
     /// <summary>슬라이더를 놓았다 — 끈 것이 한 칸이 된다.</summary>
     private void EndTweenDrag()
     {
-        if (_session.Editor.InGesture)
-        {
-            _session.Editor.EndGesture();
-            RefreshTweenNote();
-        }
+        // 미리 본 제스처는 원래 값으로 돌아와도 확정 시 변경 알림을 보낸다.
+        _session.Editor.EndGesture();
     }
 
     /// <summary>값 단추 — 그 값으로 바로 한 칸. 슬라이더도 그 자리로 간다.</summary>
@@ -415,7 +410,6 @@ public partial class MainWindow
         if (_tweenButtons.IsEnabled && TweenTargetNow(out _) is { Curves.Count: > 0 } target)
         {
             Guard("트윈", () => _session.Editor.Batch(MotionChangeKind.Keys, () => TweenAt(target, percent)));
-            RefreshTweenNote();
         }
     }
 }

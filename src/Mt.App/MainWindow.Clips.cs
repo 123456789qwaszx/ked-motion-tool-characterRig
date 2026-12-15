@@ -119,10 +119,14 @@ public partial class MainWindow
         _timelineSplitter.DragCompleted += (_, _) => RememberTimelineHeight();
         ToolTip.SetTip(_timelineSplitter, "끌어서 타임라인과 그래프 사이를 조절한다 — 높이는 설정에 남는다");
         _timeline.Viewport = _viewport;
-        _timeline.SelectionChanged += (_, _) => SyncBlockContext();
+        _timeline.SelectionChanged += (_, _) =>
+        {
+            SyncBlockContext();
+            RefreshViewportHeader();
+            RefreshClipBlockInspector();
+        };
         _timeline.BlockOpened += (_, at) => Guard("모션 편집", () => OpenClipBlock(at.Track, at.Index));
         _timeline.BakeRequested += (_, track) => Guard("굽기", () => BakeClipActor(track));
-        _timeline.SelectionChanged += (_, _) => RefreshClipBlockInspector();
         return _timelineScroll;
     }
 
@@ -130,7 +134,7 @@ public partial class MainWindow
     /// 클립 안에서 고치기(<c>PLAN-clip.md</c> K4b 1단계) — 타임라인에서 고른 모션 블록의 모션을 그래프·도프 시트에 묶는다. 클립은 고른 채로 남고
     /// 뷰포트는 계속 클립 전체를 보이므로, 커브를 고치면 다른 출연자와 함께 바로 보인다. 그래프의 시각은 모션 기준(0부터)이고
     /// 뷰포트 시계와는 블록의 시작 시각만큼 어긋난다(<see cref="_blockOffset"/>). 블록을 안 골랐으면 그래프는 빈다.
-    /// 문서가 바뀔 때마다 다시 맞춘다 — 블록을 옮기면 시각 차가, 모션을 바꾸면 묶인 모션이 따라간다.
+    /// 블록을 옮기면 시각 차가, 모션을 바꾸면 묶인 모션이 따라간다. 키 편집은 이 관계를 유지한다.
     /// </summary>
     private void SyncBlockContext()
     {
@@ -157,8 +161,6 @@ public partial class MainWindow
             RefreshKeyInspector();
         }
 
-        RefreshViewportHeader();
-        RefreshTweenNote();
         _timeSlider.InvalidateVisual(); // 고치는 블록의 모션의 키 틱
 
         // 시계는 하나다 — 그래프의 현재 시각을 클립 시각에서 블록 시작을 뺀 자리로.

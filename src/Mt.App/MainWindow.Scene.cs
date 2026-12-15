@@ -128,6 +128,12 @@ public partial class MainWindow
     /// <summary>오브젝트 목록·채널 박스·노드 목록을 선택 오브젝트에 맞춘다.</summary>
     private void RefreshObjects()
     {
+        RefreshObjectInspector();
+        RefreshChannelBox();
+    }
+
+    private void RefreshObjectInspector()
+    {
         _refreshDepth++;
 
         try
@@ -177,8 +183,6 @@ public partial class MainWindow
         {
             _refreshDepth--;
         }
-
-        RefreshChannelBox();
     }
 
     // ── 하이어아키 ─────────────────────────────────────────────────────

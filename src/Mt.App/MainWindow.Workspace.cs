@@ -159,6 +159,7 @@ public partial class MainWindow
     internal void MoveKeyTime(string text)
     {
         if (_refreshing || _graph.Motion is not { } m || _selection.Count == 0) return;
+        long revision = _session.Editor.Revision;
         Guard("키 시각", () =>
         {
             var keys = _selection.ToList();
@@ -176,6 +177,7 @@ public partial class MainWindow
             if (moved.Count == 0) throw new InvalidOperationException("같은 축에 키가 겹쳐 이동하지 않았습니다.");
             _selection.SetByTime(m, moved);
         });
-        RefreshKeyInspector();
+        // 성공한 이동은 편집기 알림에서 표시한다. 거부된 입력만 원래 시각으로 복원한다.
+        if (_session.Editor.Revision == revision) RefreshKeyInspector();
     }
 }

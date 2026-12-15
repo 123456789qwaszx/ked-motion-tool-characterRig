@@ -236,6 +236,7 @@ public partial class MainWindow : Window
         SetupTimeAxes();
         ApplyLayout();
 
+        _session.EditorChanged += (_, e) => OnEditorChanged(e.Kind);
         _session.DocumentReplaced += (_, _) =>
         {
             CloseAutoSavePrompt(); // 다른 문서가 됐다 — 앞 문서의 물음은 거둔다
@@ -742,7 +743,7 @@ public partial class MainWindow : Window
         {
             _settings.StackEmojiGraph = _stackGraph.IsChecked == true;
             SyncGraphStacked();
-        RefreshTweenNote();
+            RefreshTweenNote();
         };
         ToolTip.SetTip(_stackGraph, "곡선을 종류별 칸에 나눠 그린다 — 자리 · 크기 · 회전 · 투명도 · 그림이 한 칸씩, 칸마다 제 세로 눈금(값이 작은 곡선이 바닥에 깔리지 않는다). 칸의 눈금은 놓인 키에 저절로 맞는다. 끄면 한 눈금에 전부");
         _graph.LaneName = EmojiWords.Kind;
@@ -892,12 +893,11 @@ public partial class MainWindow : Window
         RefreshEmojiMarks();
         _timeline.Bind(_session.Editor);
         _blockOffset = 0;
+        SyncBlockContext();
         RefreshViewportHeader();
-        SyncBlockContext(); // 클립을 보는 중이면 고른 블록의 모션을 그래프에 다시 묶는다
         RefreshSelectedNode();
     }
 
-    /// <summary>뷰포트가 축을 그릴 노드 — 선택한 키의 노드, 없으면 첫 채널의 노드.</summary>
     /// <summary>
     /// 그래프 · 도프 시트에서 시각을 옮겼다 — 뷰포트도 옮긴다(블록 안이면 블록의 시작만큼 더해서).
     /// 이모지의 수명 보기에서는 타임라인 보기로 돌아간다 — 그래프의 시각은 타임라인의 시각이다.
@@ -983,7 +983,6 @@ public partial class MainWindow : Window
 
         LoadEmojiImages();
         _dope.Controllers = _settings.ShowRigNodes ? null : _session.ControllersOf(_graph.Motion?.Rig);
-        RefreshChannelBox();
         RefreshObjects();
         RefreshProblems();
     }
@@ -1209,7 +1208,6 @@ public partial class MainWindow : Window
         _libraryFilter.SelectedIndex = 0;
         _comparison?.Close();
         _comparison = null;
-        _session.Editor.Changed += (_, e) => OnEditorChanged(e.Kind);
         _viewport.ClearClipMutes();
         ProblemDrawer.IsVisible = false;
         RefreshTitle();
@@ -1221,23 +1219,24 @@ public partial class MainWindow : Window
     private void OnEditorChanged(MotionChangeKind kind)
     {
         RefreshTitle();
-        RefreshViewportHeader();
-        if (kind == MotionChangeKind.Keys && SelectedMotion != null && SelectedClip == null && SelectedEmoji == null)
+
+        // 클립 안의 키도 원본 모션만 바꾼다. 이모지 키는 수명 표시를, 이력 복원은 새 문서의 바인딩을 다시 읽는다.
+        bool motionKeys = kind == MotionChangeKind.Keys && SelectedEmoji is null
+            && (SelectedMotion is not null || SelectedClip is not null);
+        if (!motionKeys)
         {
-            // 커브와 채널 박스는 그래프의 CurvesChanged에서 갱신한다.
-            RefreshKeyInspector();
-            RefreshProblems();
-            return;
+            RefreshMotionList();
+            RefreshClips();
+            RefreshEmojis();
+            RefreshMotionInspector();
+            RefreshObjectInspector();
         }
-        RefreshTweenNote();
-        RefreshMotionList();
-        RefreshClips();
-        RefreshEmojis();
-        RefreshMotionInspector();
+
+        RefreshViewportHeader();
         RefreshKeyInspector();
         RefreshProblems();
-        RefreshObjects();
-        RefreshChannelBox();
+        // MotionEditor.Notify가 이어서 GraphChanged를 보낸다. 채널 박스와 트윈 안내는
+        // 그래프가 곡선을 다시 읽은 뒤 CurvesChanged → RefreshSelectedNode에서 한 번 갱신한다.
     }
 
     private static TextBlock Small(string text) => new() { Text = text, FontSize = 10, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };

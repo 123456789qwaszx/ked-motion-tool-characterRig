@@ -45,12 +45,10 @@ public sealed partial class DocumentSession
 
     private void OnEditorChanged(object? sender, MotionChangedEventArgs e)
     {
-        if (_syncingAssets || e.Kind is MotionChangeKind.Keys or MotionChangeKind.Metadata)
-        {
-            return;
-        }
+        if (!_syncingAssets && e.Kind is not (MotionChangeKind.Keys or MotionChangeKind.Metadata))
+            SyncAssetsToDocument();
 
-        SyncAssetsToDocument();
+        EditorChanged?.Invoke(this, e);
     }
 
     private void SyncAssetsToDocument()
@@ -157,6 +155,9 @@ public sealed partial class DocumentSession
 
     /// <summary>문서·편집기가 통째로 갈렸다(새로/열기). 화면은 편집기를 다시 묶는다.</summary>
     public event EventHandler? DocumentReplaced;
+
+    // 문서를 교체할 때 Replace에서 이전 편집기 구독을 끊는다. 창은 세션에 한 번만 연결한다.
+    internal event EventHandler<MotionChangedEventArgs>? EditorChanged;
 
     public event EventHandler? StatusChanged;
 
