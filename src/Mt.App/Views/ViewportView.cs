@@ -620,8 +620,17 @@ public sealed partial class ViewportView : Control
     // ── 바인딩 ────────────────────────────────────────────────────────
 
     public void Bind(MotionEditor? editor, string? motionName)
+        => BindContent(editor, motionName);
+
+    /// <summary>연출 클립은 무대 시각으로 재생한다. 고른 블록은 ClipBlockContext로 지정한다.</summary>
+    public void BindClip(MotionEditor? editor, string? clipName)
+        => BindContent(editor, null, clipName: clipName);
+
+    // 모션·클립·이모지를 먼저 결정하고, 새 시계와 씬이 준비되면 한 번만 알린다.
+    private void BindContent(MotionEditor? editor, string? motionName, string? clipName = null, string? emojiName = null)
     {
         CancelInteraction();
+        bool sameClip = ReferenceEquals(_editor, editor) && _lastClipName == clipName;
         if (ReferenceEquals(_editor, editor))
         {
             DiscardPending(); // 같은 문서에서 모션을 바꾸는 것 — 버린 포즈도 이력에
@@ -639,7 +648,10 @@ public sealed partial class ViewportView : Control
         _editor = editor;
         _previewCache = editor is null ? null : new MotionPreviewCache(editor);
         _motionName = motionName;
-        _clipName = null;
+        _clipName = clipName;
+        bool clearMutes = clipName is not null && !sameClip && _mutedClipRoles.Count > 0;
+        if (clearMutes) _mutedClipRoles.Clear();
+        _lastClipName = clipName ?? _lastClipName;
 
         // 이모지에 맞춘 보기는 이모지를 놓으면 무대 맞춤으로 돌아온다(이모지로 다시 묶으면 BindEmoji가 정한다).
         if (_emojiName is not null && (motionName is null || !EmojiAsset.IsTimelineName(motionName, out _)))
@@ -647,7 +659,7 @@ public sealed partial class ViewportView : Control
             ResetView();
         }
 
-        _emojiName = null;
+        _emojiName = emojiName;
         CancelEmojiPress();
         _contextBlock = null;
 
@@ -660,33 +672,10 @@ public sealed partial class ViewportView : Control
         SyncDuration();
         PickSelectedObject();
         RebuildTemplate();
+        if (clearMutes) ClipMuteChanged?.Invoke(this, EventArgs.Empty);
         PlayStateChanged?.Invoke(this, EventArgs.Empty);
         TimeChanged?.Invoke(this, EventArgs.Empty);
         PendingChanged?.Invoke(this, EventArgs.Empty);
-        InvalidateVisual();
-    }
-
-    /// <summary>
-    /// 연출 클립을 본다(<c>PLAN-clip.md</c> K3) — 시계의 길이는 클립 길이, 포즈는 <see cref="ClipPreview.Pose"/>(출연자 전부).
-    /// 모션은 묶이지 않는다. 포즈는 <see cref="ClipBlockContext"/>로 고른 블록 안에서만 잡는다 — 그 밖에서는 매니퓰레이터·축을 그리지 않고 끌기도 받지 않는다.
-    /// </summary>
-    public void BindClip(MotionEditor? editor, string? clipName)
-    {
-        bool same = ReferenceEquals(_editor, editor) && _lastClipName == clipName;
-        Bind(editor, null);
-        _clipName = clipName;
-
-        if (!same && _mutedClipRoles.Count > 0)
-        {
-            _mutedClipRoles.Clear();
-            ClipMuteChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        _lastClipName = clipName ?? _lastClipName;
-        SyncDuration();
-        PickSelectedObject();
-        RebuildTemplate();
-        TimeChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
 
@@ -750,6 +739,7 @@ public sealed partial class ViewportView : Control
     {
         CancelInteraction();
         _trailMotion = null;
+        double before = Time;
         SyncDuration();
 
         if (e.Kind != MotionChangeKind.Keys)
@@ -758,6 +748,7 @@ public sealed partial class ViewportView : Control
             RebuildTemplate();
         }
 
+        NotifyClockMove(before);
         InvalidateVisual();
     }
 

@@ -27,14 +27,8 @@ public partial class MainWindow
     /// <summary>가운데 아래 탭 — 그래프 · 도프 시트 · 타임라인.</summary>
     private readonly TabControl _editorTabs = new() { Padding = new Avalonia.Thickness(0) };
 
-    /// <summary>
-    /// 클립 안에서 블록의 모션을 고치는 중일 때 그 블록의 시작 시각 — 그래프·도프 시트의 시각(모션 기준, 0부터)과 뷰포트 시계(클립 시각)의 차.
-    /// 그 밖에는 0.
-    /// </summary>
-    private double _blockOffset;
-
     /// <summary>테스트 손잡이 — 지금 그래프가 클립의 블록 문맥에서 모션을 고치는 중인가, 그 시각 차.</summary>
-    internal (bool Active, double Offset) BlockContext => (SelectedClip is not null && _graph.MotionName is not null, _blockOffset);
+    internal (bool Active, double Offset) BlockContext => (SelectedClip is not null && _graph.MotionName is not null, _viewport.ClipBlockTimeOffset);
 
     internal ClipTimelineView Timeline => _timeline;
 
@@ -119,56 +113,9 @@ public partial class MainWindow
         _timelineSplitter.DragCompleted += (_, _) => RememberTimelineHeight();
         ToolTip.SetTip(_timelineSplitter, "끌어서 타임라인과 그래프 사이를 조절한다 — 높이는 설정에 남는다");
         _timeline.Viewport = _viewport;
-        _timeline.SelectionChanged += (_, _) =>
-        {
-            SyncBlockContext();
-            RefreshViewportHeader();
-            RefreshClipBlockInspector();
-        };
         _timeline.BlockOpened += (_, at) => Guard("모션 편집", () => OpenClipBlock(at.Track, at.Index));
         _timeline.BakeRequested += (_, track) => Guard("굽기", () => BakeClipActor(track));
         return _timelineScroll;
-    }
-
-    /// <summary>
-    /// 클립 안에서 고치기(<c>PLAN-clip.md</c> K4b 1단계) — 타임라인에서 고른 모션 블록의 모션을 그래프·도프 시트에 묶는다. 클립은 고른 채로 남고
-    /// 뷰포트는 계속 클립 전체를 보이므로, 커브를 고치면 다른 출연자와 함께 바로 보인다. 그래프의 시각은 모션 기준(0부터)이고
-    /// 뷰포트 시계와는 블록의 시작 시각만큼 어긋난다(<see cref="_blockOffset"/>). 블록을 안 골랐으면 그래프는 빈다.
-    /// 블록을 옮기면 시각 차가, 모션을 바꾸면 묶인 모션이 따라간다. 키 편집은 이 관계를 유지한다.
-    /// </summary>
-    private void SyncBlockContext()
-    {
-        if (SelectedClip is null || _viewport.ClipName is null)
-        {
-            return; // 모션 층 — 그래프는 고른 모션의 것이다(BindMotion)
-        }
-
-        ClipBlock? block = CurrentClip is { } clip && _timeline.SelectedBlock is { } at
-            && at.Track < clip.Tracks.Count && at.Index < clip.Tracks[at.Track].Blocks.Count
-                ? clip.Tracks[at.Track].Blocks[at.Index]
-                : null;
-        string? motion = block is not null && _session.Editor.Document.Find(block.Motion) is not null ? block.Motion : null;
-        // 뷰포트도 같은 블록을 본다 — 끌기·채널 박스·S가 그 블록의 모션에 키를 놓는다(2단계).
-        _viewport.ClipBlockContext = motion is null ? null : _timeline.SelectedBlock;
-        _blockOffset = motion is null ? 0 : _viewport.ClipBlockTimeOffset; // 블록의 시작 + 지나온 바퀴(반복하는 블록)
-
-        if (_graph.MotionName != motion)
-        {
-            _graph.Bind(_session.Editor, motion);
-            BindDopeSheet(motion);
-            RefreshChannels();
-            RefreshMotionInspector();
-            RefreshKeyInspector();
-        }
-
-        _timeSlider.InvalidateVisual(); // 고치는 블록의 모션의 키 틱
-
-        // 시계는 하나다 — 그래프의 현재 시각을 클립 시각에서 블록 시작을 뺀 자리로.
-        SyncTime(() =>
-        {
-            _graph.CurrentTime = _viewport.Time - _blockOffset;
-            _dope.CurrentTime = _viewport.Time - _blockOffset;
-        });
     }
 
     /// <summary>

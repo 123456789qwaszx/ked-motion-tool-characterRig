@@ -35,7 +35,8 @@ public partial class MainWindow
             var (start, end) = _dual.Parent is null && _editorTabs.SelectedIndex == 1
                 ? (_dope.TimeOrigin, _dope.TimeAtX(_dope.Bounds.Width))
                 : _graph.VisibleTimes;
-            return (start + _blockOffset, end + _blockOffset);
+            double offset = _viewport.ClipBlockTimeOffset;
+            return (start + offset, end + offset);
         };
     }
 

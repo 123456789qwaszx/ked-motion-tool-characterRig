@@ -108,6 +108,26 @@ public class ViewportEvaluationTests
     }
 
     [Fact]
+    public void SwitchingSourcesNotifiesOnlyTheReadyClock() => WithView((_, view, editor) =>
+    {
+        editor.AddClip("take");
+        editor.SetClipDuration("take", 2);
+        var seen = new List<(string? Clip, string? Emoji, double Duration)>();
+        view.TimeChanged += (_, _) => seen.Add((view.ClipName, view.EmojiName, view.Clock.Duration));
+        view.BindClip(editor, "take");
+        var clip = Assert.Single(seen);
+        Assert.Equal("take", clip.Clip);
+        Assert.Null(clip.Emoji);
+        Assert.Equal(2, clip.Duration);
+        seen.Clear();
+        ShowStar(view);
+        var emoji = Assert.Single(seen);
+        Assert.Null(emoji.Clip);
+        Assert.Equal("star", emoji.Emoji);
+        Assert.Equal(view.ShownEmoji!.Timeline.Duration, emoji.Duration, 6);
+    });
+
+    [Fact]
     public void EmojiLifeMapsTheRenderedFrameBackToTheSourceSpan() => WithView((window, view, _) =>
     {
         ShowStar(view);

@@ -217,8 +217,7 @@ public partial class MainWindow
             return;
         }
 
-        _followSelection = false;
-        _viewport.SelectedNode = fallback.Node;
+        SelectViewportNode(fallback.Node);
         RefreshChannelBox();
         RefreshChannels();
     }
@@ -245,17 +244,6 @@ public partial class MainWindow
     {
         _viewport.Pause();
         _viewport.ScrubTo(_viewport.Time + frames * (double)FrameSeconds);
-    }
-
-    // 전역 키 명령도 포즈를 찍는 뷰포트와 같은 블록·반복 회차를 쓴다.
-    private double? CurrentKeyTime()
-    {
-        if (_viewport.ClipName is null) return _graph.CurrentTime;
-        if (_viewport.EditMotion is { } motion && motion.Name == _graph.MotionName)
-            return Math.Clamp(_viewport.EditTime, 0, motion.Duration);
-
-        _session.SetStatus("선택한 클립 블록 안으로 재생 헤드를 옮기세요.");
-        return null;
     }
 
     internal void CopyKeysAtCurrentTime()

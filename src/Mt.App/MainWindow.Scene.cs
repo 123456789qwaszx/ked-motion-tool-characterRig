@@ -652,8 +652,7 @@ public partial class MainWindow
         }
 
         _viewport.SelectedObjectId = tag.ObjectId;
-        _followSelection = false;
-        _viewport.SelectedNode = c.Node;
+        SelectViewportNode(c.Node);
         ShowControllerCurves(c);
         RefreshChannels();
 
@@ -667,7 +666,6 @@ public partial class MainWindow
             };
         }
 
-        _viewport.InvalidateVisual();
         RefreshChannelBox();
     }
 
@@ -675,10 +673,8 @@ public partial class MainWindow
     private void SelectNodeInHierarchy(HierarchyNode node)
     {
         _viewport.SelectedObjectId = node.ObjectId;
-        _followSelection = false;
-        _viewport.SelectedNode = node.NodeId;
+        SelectViewportNode(node.NodeId);
         ShowCurves(_graph.Curves.Select(s => s.Curve).Where(cr => cr.Node == node.NodeId).ToList(), additive: false);
-        _viewport.InvalidateVisual();
         RefreshChannelBox();
         RefreshChannels();
     }

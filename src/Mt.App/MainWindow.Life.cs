@@ -118,9 +118,6 @@ public partial class MainWindow
             menu.Open(_lifeStrip);
         };
 
-        _viewport.TimeChanged += (_, _) => SyncLifeStripTime();
-        _viewport.RangeChanged += (_, _) => SyncLifeStripTime();
-
         var rows = new StackPanel { Children = { head, body } };
         return OnlyIn(WorkMode.Emoji, rows);
     }
@@ -266,7 +263,7 @@ public partial class MainWindow
     /// 띠의 눈금과 지금 시각 — 타임라인 보기면 타임 슬라이더와 같은 범위, 수명 보기("게임처럼 재생")면 타임라인 전체
     /// (그때 슬라이더는 수명의 시간을 보인다 — 띠는 타임라인의 어디가 재생되는지를 보인다).
     /// </summary>
-    private void SyncLifeStripTime()
+    private void SyncLifeStripTime(double? timelineTime = null)
     {
         if (CurrentEmoji is not { } emoji || _viewport.EmojiName != emoji.Name)
         {
@@ -276,7 +273,7 @@ public partial class MainWindow
         if (_viewport.EmojiLife)
         {
             _lifeStrip.SetRange(0, Math.Max(EmojiAsset.SecondsOf(1), emoji.Timeline.Duration));
-            _lifeStrip.CurrentTime = _viewport.EmojiTimelineTime ?? 0;
+            _lifeStrip.CurrentTime = timelineTime ?? _viewport.EmojiTimelineTime ?? _graph.CurrentTime;
         }
         else
         {

@@ -491,8 +491,7 @@ public partial class MainWindow
     /// </summary>
     private void SelectController(Controller c, bool showCurves = true)
     {
-        _followSelection = false;
-        _viewport.SelectedNode = c.Node;
+        SelectViewportNode(c.Node);
         SyncHierarchySelection(c);
 
         if (showCurves)
@@ -500,7 +499,6 @@ public partial class MainWindow
             ShowControllerCurves(c);
         }
 
-        _viewport.InvalidateVisual();
         RefreshChannelBox();
         RefreshChannels();
     }

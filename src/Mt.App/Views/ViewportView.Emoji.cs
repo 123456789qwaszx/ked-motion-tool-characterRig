@@ -249,10 +249,7 @@ public sealed partial class ViewportView
     public void BindEmoji(MotionEditor? editor, string? emojiName)
     {
         string? before = _emojiName;
-        Bind(editor, emojiName is null ? null : EmojiAsset.TimelineNameOf(emojiName));
-        _emojiName = emojiName;
-        SyncDuration();
-        TimeChanged?.Invoke(this, EventArgs.Empty);
+        BindContent(editor, emojiName is null ? null : EmojiAsset.TimelineNameOf(emojiName), emojiName: emojiName);
 
         // 다른 이모지로 오면 그 그림과 인물의 머리에 맞춘다(보기만). 이모지를 놓을 때 무대로 돌아오는 것은 Bind가 한다.
         if (emojiName is not null && emojiName != before)

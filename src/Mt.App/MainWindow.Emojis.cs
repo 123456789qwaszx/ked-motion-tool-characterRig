@@ -507,7 +507,6 @@ public partial class MainWindow
         {
             _viewport.EmojiLife = _emojiLifeToggle.IsChecked == true;
             RefreshEmojiMarks();
-            SyncLifeStripTime();
         };
         ToolTip.SetTip(_emojiLifeToggle, "켜면 뷰포트 · 타임 슬라이더가 수명을 재생한다 — 등장 → 머묾 × 바퀴 → 퇴장(머묾이 없으면 main 한 번). 끄면 타임라인(그래프와 같은 시각)");
         ToolTip.SetTip(_emojiHoldCycles, "게임처럼 재생할 때 머묾을 몇 바퀴 돈 뒤 내리는가");

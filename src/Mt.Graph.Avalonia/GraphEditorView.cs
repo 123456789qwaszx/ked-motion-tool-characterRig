@@ -717,6 +717,7 @@ public sealed partial class GraphEditorView : Control
         _buffer.Clear();
         _cameraFitted = false;
         ReloadCurves();
+        CurvesChanged?.Invoke(this, EventArgs.Empty);
         FitAll();
     }
 
@@ -767,6 +768,8 @@ public sealed partial class GraphEditorView : Control
         ReloadCurves();
         PruneSelection();
         UpdateRegion();
+        // 도프 시트와 잔상은 지워진 곡선까지 선택에서 빠진 뒤에 읽는다.
+        CurvesChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
 
@@ -785,11 +788,7 @@ public sealed partial class GraphEditorView : Control
         MotionAsset? motion = Motion;
         if (_pinned.Count > 0) _pinned.RemoveWhere(c => motion is null || c.Resolve(motion) is null);
 
-        if (motion is null)
-        {
-            CurvesChanged?.Invoke(this, EventArgs.Empty);
-            return;
-        }
+        if (motion is null) return;
 
         for (int c = 0; c < motion.Channels.Count; c++)
         {
@@ -813,17 +812,15 @@ public sealed partial class GraphEditorView : Control
                 _curves.Add(slot);
             }
         }
-
-        CurvesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void PruneSelection()
     {
-        _selection.Prune(Motion);
         if (_selection.Count == 0 && _selectedCurves.Count == 0 && _selectedHandles.Count == 0) return;
         var editable = _curves.Where(s => s.Visible && !_flags.IsLocked(s.Curve)).Select(s => s.Curve).ToHashSet();
-        _selection.RemoveWhere(k => !editable.Contains(k.Curve));
         _selectedCurves.IntersectWith(editable);
+        _selection.Prune(Motion);
+        _selection.RemoveWhere(k => !editable.Contains(k.Curve));
         _selectedHandles.RemoveWhere(h => !_selection.Contains(h.Key));
     }
 

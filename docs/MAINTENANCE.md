@@ -82,6 +82,24 @@ MT_RENDER_DIR="$PWD/viewport-shots" dotnet test tests/Mt.App.Tests -c Release --
 dotnet test tests/Mt.Authoring.Tests -c Release --filter FullyQualifiedName~ClipPreviewTests
 ```
 
+### 창에서 선택과 시각을 연결할 때
+
+- `MainWindow.Selection.cs`에서 키 선택, 곡선 잠금·뮤트, 클립보드를 공유한다. 그래프가 삭제하거나 잠근 곡선을 선택에서 제외한 뒤 도프 시트와 뷰포트가 활성 곡선을 읽는다. 하이어아키나 아웃라이너에서 직접 고른 노드는 키를 선택해도 유지한다. 다른 모션을 연결하면 다시 키를 따라간다.
+- `MainWindow.TimeSync.cs`의 `SynchronizeTime`에 그래프·도프 시트가 요청한 초를 넘기면 뷰포트를 한 번 이동한다. 뷰포트 알림을 받을 때는 인자 없이 호출해 현재 시각을 읽는다. 대상 패널이 보내는 알림은 갱신을 마칠 때까지 무시한다.
+- `ViewportView.Playback.cs`는 재생 범위 끝에서 다시 시작하거나 모션 길이를 줄여 시계가 이동하면 첫 재생 틱 전에 알린다. `MainWindow.TimeAxes.cs`는 패널에 보이는 시간 범위를 맞춘다.
+
+| 편집 대상 | 커서가 가리키는 시각 |
+|---|---|
+| 단독 모션 | 그래프와 도프 시트는 길이 뒤에도 키를 놓을 수 있다. 뷰포트는 끝에서 멈춘다. |
+| 클립 블록 | 뷰포트는 무대 시각을 쓴다. 편집기와 눈금은 현재 회차의 `ClipBlockTimeOffset`을 읽는다. 역할을 뮤트하거나 복구할 때는 재생 헤드를 옮기지 않는다. |
+| 이모지 수명 | 그래프·도프 시트·수명 띠는 현재 원본 프레임을 공유한다. 구간 편집과 실행 취소 뒤에는 같은 경과 시간에서 다시 계산하고 퇴장이 끝나면 마지막으로 본 프레임을 유지한다. 키 편집기에서 시간을 옮기면 타임라인 보기로 돌아간다. |
+
+`EditingUxTests.Synchronization.cs`와 `ViewportEvaluationTests.cs`에서 커서 위치, 알림 횟수, 선택 유지와 보기 전환을 확인한다.
+
+```sh
+dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~EditingUxTests|FullyQualifiedName~ViewportEvaluationTests'
+```
+
 ## 3. 깨면 안 되는 불변식
 
 1. **편집은 `MotionEditor`만 지난다.** 뷰·세션은 모델을 직접 바꾸지 않는다. 새 편집 기능은 `MotionEditor`에 메서드를 더하고(`Mutate` 또는 `Batch`), 뷰는 그것을 부른다. 드래그 중간값은 렌더만(`_overrides`), 놓는 순간이 편집 하나.

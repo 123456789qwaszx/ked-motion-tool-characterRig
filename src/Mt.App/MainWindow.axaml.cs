@@ -37,12 +37,6 @@ public partial class MainWindow : Window
     private readonly DopeSheetView _dope = new();
     private readonly ViewportView _viewport = new();
 
-    /// <summary>그래프와 도프시트가 같은 선택을 든다 — 한 모델, 두 뷰.</summary>
-    private readonly KeySelection _selection = new();
-
-    /// <summary>잠금·뮤트 — 그래프·도프시트·뷰포트가 같은 객체를 든다.</summary>
-    private readonly CurveFlags _flags = new();
-    private readonly KeyClipboardSlot _clipboard = new();
     private readonly ToolSettings _settings;
     private readonly string _settingsPath;
     private readonly DispatcherTimer _autoSaveTimer = new();
@@ -73,7 +67,6 @@ public partial class MainWindow : Window
     private readonly RangeSliderView _rangeSlider = new();
 
     private static readonly IBrush AutoKeyOnBrush = new SolidColorBrush(Color.FromRgb(0xE8, 0x3C, 0x3C));
-    private bool _syncingTime;
 
     // 채널 박스(마야) — 선택 노드의 Translate/Rotate/Scale. 칸에 값을 넣으면 매니퓰레이터를 놓은 것과 같다.
     private readonly TextBlock _channelBoxTitle = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Avalonia.Thickness(0, 2) };
@@ -94,8 +87,6 @@ public partial class MainWindow : Window
     private static readonly IBrush ChannelBoxKeyedHere = new SolidColorBrush(Color.FromArgb(150, 0xC8, 0x3C, 0x3C)); // 이 시각에 키(마야 빨강)
     private static readonly IBrush ChannelBoxKeyed = new SolidColorBrush(Color.FromArgb(110, 0xB4, 0x5A, 0x5A)); // 어딘가에 키(마야 연한 빨강)
     private static readonly IBrush ChannelBoxPending = new SolidColorBrush(Color.FromArgb(120, 0xD0, 0x8A, 0x28)); // 키 없는 포즈
-    /// <summary>선택 키의 노드 따라가기 — 하이어아키·아웃라이너에서 고르면 꺼지고, 모션을 바꾸면 켜진다(설정 아님).</summary>
-    private bool _followSelection = true;
     private readonly TabControl _inspectorTabs = new() { Padding = new Avalonia.Thickness(0) };
     private readonly HashSet<string> _collapsedGroups = new(StringComparer.Ordinal);
     private Window? _settingsWindow;
@@ -210,28 +201,7 @@ public partial class MainWindow : Window
         BuildToolbar();
         BuildLeft();
         BuildRight();
-        _graph.ComponentLabel = curve => _dope.Controllers?.EditLabel(curve) ?? $"{ChannelKindLabel.Of(curve.Kind)} {curve.Axis}";
-        _graph.TangentPreviewChanged += preview =>
-        {
-            _viewport.SetTangentPreview(preview);
-            RefreshChannelBox();
-        };
-        _graph.Selection = _selection;
-        _dope.Selection = _selection;
-        _viewport.Selection = _selection;
-        _graph.Flags = _flags;
-        _dope.Flags = _flags;
-        _viewport.Flags = _flags;
-        _timeSlider.Flags = _flags;
-        _graph.ResolveEditTime = CurrentKeyTime;
-        _dope.ResolveEditTime = CurrentKeyTime;
-        _graph.Clipboard = _clipboard;
-        _dope.Clipboard = _clipboard;
-        _timeSlider.Viewport = _viewport;
-        _timeSlider.Selection = _selection;
-        _timeSlider.Clipboard = _clipboard;
-        _rangeSlider.Viewport = _viewport;
-        _flags.Changed += (_, _) => { RefreshChannels(); RefreshTweenNote(); };
+        ShareEditorModels();
         GraphHost.Child = BuildCenter();
         SetupTimeAxes();
         ApplyLayout();
@@ -249,57 +219,8 @@ public partial class MainWindow : Window
             RefreshTitle(); // 저장 · 열기 · 새로는 상태 줄을 바꾼다
         };
         _session.AssetsChanged += (_, _) => RefreshAssets();
-        _selection.Changed += (_, _) =>
-        {
-            RefreshKeyInspector();
-            RefreshSelectedNode();
-        };
-        _graph.CurrentTimeChanged += (_, _) =>
-        {
-            _currentTime.Text = TimeText.Format(_graph.CurrentTime, Display);
-            SyncTime(() =>
-            {
-                // 그래프·도프 시트는 모션의 시각, 뷰포트는 시계의 시각 — 클립 안에서 블록의 모션을 고칠 때는 블록의 시작만큼 어긋난다.
-                ScrubViewportFromGraph(_graph.CurrentTime);
-                _dope.CurrentTime = _graph.CurrentTime;
-            });
-        };
-        _dope.CurrentTimeChanged += (_, _) => SyncTime(() =>
-        {
-            _graph.CurrentTime = _dope.CurrentTime;
-            ScrubViewportFromGraph(_dope.CurrentTime);
-        });
-        _graph.CurvesChanged += (_, _) => RefreshSelectedNode();
-        _graph.CurveFocusChanged += (_, _) => RefreshSelectedNode();
-        _viewport.TimeChanged += (_, _) =>
-        {
-            // 반복하는 블록은 바퀴가 넘어갈 때 시각 차가 바뀐다 — 그래프의 시각이 모션 길이 안에서 다시 돈다.
-            if (SelectedClip is not null && _graph.MotionName is not null)
-            {
-                _blockOffset = _viewport.ClipBlockTimeOffset;
-            }
-
-            // 이모지의 수명 보기 — 그래프 · 도프 시트는 지금 클립의 프레임이 잘려 나온 타임라인의 자리를 따라간다.
-            double graphTime = _viewport.EmojiName is not null && _viewport.EmojiLife
-                ? _viewport.EmojiTimelineTime ?? _graph.CurrentTime
-                : _viewport.Time - _blockOffset;
-
-            SyncTime(() =>
-            {
-                _graph.CurrentTime = graphTime;
-                _dope.CurrentTime = graphTime;
-            });
-            RefreshChannelBox();
-            RefreshViewportHeader();
-        };
-        _viewport.PlayStateChanged += (_, _) =>
-        {
-            _playButton.Content = _viewport.IsPlaying ? "❚❚" : "▶";
-            RefreshViewportHeader();
-            _viewport.InvalidateVisual();
-        };
-        _viewport.ObjectSelected += (_, _) => RefreshViewportHeader();
-
+        WireSelection();
+        WireTime();
         OnDocumentReplaced();
         ApplySettings();
         WireLayoutControls();
@@ -477,7 +398,6 @@ public partial class MainWindow : Window
         };
         OnCommit(_rangeStart, text => Guard("재생 범위", () => { if (TimeText.TryParse(text, Display, out double v)) _viewport.SetRange(v, _viewport.Clock.RangeEnd); }));
         OnCommit(_rangeEnd, text => Guard("재생 범위", () => { if (TimeText.TryParse(text, Display, out double v)) _viewport.SetRange(_viewport.Clock.RangeStart, v); }));
-        _viewport.RangeChanged += (_, _) => { RefreshTransport(); RefreshGuideOptions(); };
         // 마야 트랜스포트: [현재 프레임] ⏮ |◀ ◁ ◀ ▶ ▷ ▶| ⏭  — 타임 슬라이더가 나머지를 채운다.
         _playButton.Content = "▶";
         _playButton.FontSize = 10;
@@ -844,111 +764,11 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>그래프와 뷰포트의 현재 시각은 하나다 — 서로를 되부르지 않게 한쪽만 민다.</summary>
-    private void SyncTime(Action push)
-    {
-        if (_syncingTime)
-        {
-            return;
-        }
-
-        _syncingTime = true;
-
-        try
-        {
-            push();
-        }
-        finally
-        {
-            _syncingTime = false;
-        }
-    }
-
-    private void BindMotion(string? name)
-    {
-        EndTweenDrag();
-        _followSelection = true; // 모션을 바꾸면 다시 따라간다
-        string? graphName = GraphMotionFor(name); // 모션이 없고 이모지를 골랐으면 그 타임라인
-        _graph.Bind(_session.Editor, graphName);
-        SyncGraphStacked();
-        BindDopeSheet(graphName);
-
-        // 모션이 없고 클립을 골랐으면 뷰포트(와 그 시계)는 클립의 것이다 — 그래프·도프 시트·타임 슬라이더의 키 틱은 빈다.
-        // 이모지를 골랐으면 뷰포트는 그 이모지를 보인다(시계 = 타임라인, 또는 수명).
-        if (name is null && SelectedClip is { } clip)
-        {
-            _viewport.BindClip(_session.Editor, clip);
-        }
-        else if (name is null && SelectedEmoji is { } emoji)
-        {
-            _viewport.BindEmoji(_session.Editor, emoji);
-            _viewport.EmojiLife = _emojiLifeToggle.IsChecked == true;
-        }
-        else
-        {
-            _viewport.Bind(_session.Editor, name);
-        }
-
-        _timeSlider.Bind(_session.Editor, graphName);
-        RefreshEmojiMarks();
-        _timeline.Bind(_session.Editor);
-        _blockOffset = 0;
-        SyncBlockContext();
-        RefreshViewportHeader();
-        RefreshSelectedNode();
-    }
-
-    /// <summary>
-    /// 그래프 · 도프 시트에서 시각을 옮겼다 — 뷰포트도 옮긴다(블록 안이면 블록의 시작만큼 더해서).
-    /// 이모지의 수명 보기에서는 타임라인 보기로 돌아간다 — 그래프의 시각은 타임라인의 시각이다.
-    /// </summary>
-    private void ScrubViewportFromGraph(double graphTime)
-    {
-        if (_viewport.EmojiName is not null && _viewport.EmojiLife)
-        {
-            _emojiLifeToggle.IsChecked = false;
-        }
-
-        _viewport.ScrubTo(graphTime + _blockOffset);
-        // 반복 경계에서 시계는 앞 회차의 끝을 가리킨다. SyncTime 안이라 TimeChanged가 두 패널을 갱신하지 않는다.
-        if (_viewport.ClipName is not null && _viewport.EditMotion is { } motion)
-            _graph.CurrentTime = _dope.CurrentTime = Math.Clamp(_viewport.EditTime, 0, motion.Duration);
-    }
-
     private Button StepButton()
     {
         Button button = SmallButton("step", (_, _) => _graph.SetTangentMode(TangentMode.Step));
         ToolTip.SetTip(button, "계단 — 다음 키까지 그 값으로 멈춘다(마야 stepped). 이모지의 타임라인에만 쓴다 — 캐릭터 모션(motions/2)에 있으면 검증이 막는다");
         return button;
-    }
-
-    private void RefreshSelectedNode()
-    {
-        MotionAsset? motion = _graph.Motion;
-        var active = _graph.Selection.Select(k => k.Curve).ToHashSet();
-        active.UnionWith(_graph.SelectedCurves);
-        if (active.Count == 0)
-        {
-            var shown = _graph.Curves.Where(s => s.Visible).Take(2).ToList();
-            if (shown.Count == 1) active.Add(shown[0].Curve);
-        }
-        _dope.ActiveCurves = active;
-        _viewport.GuideCurves = active;
-        _dope.ReferenceOnly = _graph.Curves.Where(s => !s.Visible && _graph.IsPinned(s.Curve)).Select(s => s.Curve).ToHashSet();
-        _dope.InvalidateVisual();
-
-        string? node = _graph.Selection.Count > 0
-            ? _graph.Selection.First().Curve.Node
-            : active.Count == 1 ? active.First().Node : motion?.Channels.FirstOrDefault()?.Node;
-
-        if (_followSelection || _viewport.SelectedNode is null)
-        {
-            _viewport.SelectedNode = node ?? _viewport.SelectedNode;
-        }
-
-        _viewport.InvalidateVisual();
-        RefreshChannelBox();
-        RefreshChannels();
     }
 
     /// <summary>테스트 손잡이 — 자산(리그·초상·무대 크기)을 뷰포트에 다시 실은 횟수. 키 편집에서는 오르지 않아야 한다.</summary>

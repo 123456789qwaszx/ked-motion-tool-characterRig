@@ -701,11 +701,20 @@ public class MainWindowTests
                 window.KeyPressQwerty(PhysicalKey.Backquote, RawInputModifiers.None);
                 Assert.Equal(0, window.Viewport.Time, 6);
                 window.Viewport.ScrubTo(0.3);
+                // 키 입력 처리 중 타이머가 몇 번 돌든 재생이 시작된 순간의 시각을 검사한다.
+                var starts = new List<double>();
+                window.Viewport.PlayStateChanged += (_, _) =>
+                {
+                    if (window.Viewport.IsPlaying) starts.Add(window.Viewport.Time);
+                };
                 window.KeyPressQwerty(PhysicalKey.Backquote, RawInputModifiers.Alt);
                 Assert.True(window.Viewport.IsPlaying);
-                Assert.InRange(window.Viewport.Time, 0, 0.15); // 처음부터(0.3이 아니라) — 재생 시계가 이미 한 틱 갔을 수 있다
+                Assert.Equal(0, Assert.Single(starts), 6);
+                starts.Clear();
+                window.Viewport.ScrubTo(0.3);
                 window.KeyPressQwerty(PhysicalKey.Backquote, RawInputModifiers.Alt);
                 Assert.True(window.Viewport.IsPlaying);
+                Assert.Equal(0, Assert.Single(starts), 6);
                 window.KeyPressQwerty(PhysicalKey.Q, RawInputModifiers.Alt);
                 Assert.False(window.Viewport.IsPlaying);
 

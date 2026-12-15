@@ -101,27 +101,32 @@ public sealed partial class ViewportView
         RangeChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void Play()
+    public void Play() => StartPlayback(reverse: false);
+
+    public void PlayBackward() => StartPlayback(reverse: true);
+
+    private void StartPlayback(bool reverse)
     {
-        _clock.Play();
+        double before = Time;
+        if (reverse) _clock.PlayBackward();
+        else _clock.Play();
+
         _stopwatch.Restart();
         _timer.Start();
+        // 범위 끝에서 다시 시작할 때는 첫 Tick 전에 시계가 이미 반대쪽으로 이동했다.
+        NotifyClockMove(before);
         PlayStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void NotifyClockMove(double before)
+    {
+        if (Math.Abs(Time - before) > 1e-12) TimeChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Pause()
     {
         _clock.Pause();
         _timer.Stop();
-        PlayStateChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>거꾸로 재생(마야 ◀).</summary>
-    public void PlayBackward()
-    {
-        _clock.PlayBackward();
-        _stopwatch.Restart();
-        _timer.Start();
         PlayStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -276,20 +281,27 @@ public sealed partial class ViewportView
     public bool EmojiLife
     {
         get => _emojiLife;
-        set
-        {
-            if (_emojiLife == value)
-            {
-                return;
-            }
+        set => SwitchEmojiClock(value, 0);
+    }
 
-            _emojiLife = value;
-            StopClock();
-            SyncDuration();
-            ScrubTo(0);
-            PlayStateChanged?.Invoke(this, EventArgs.Empty);
-            InvalidateVisual();
-        }
+    // 그래프나 도프 시트에서 수명 보기를 벗어나면 새 타임라인의 목적지만 알린다.
+    internal void ScrubEmojiTimeline(double seconds)
+    {
+        if (_emojiLife) SwitchEmojiClock(false, seconds);
+        else ScrubTo(seconds);
+    }
+
+    private void SwitchEmojiClock(bool life, double seconds)
+    {
+        if (_emojiLife == life) return;
+        _emojiLife = life;
+        StopClock();
+        SyncDuration();
+        _clock.ScrubTo(seconds);
+        // 같은 초라도 수명과 타임라인이 가리키는 프레임은 다를 수 있다.
+        TimeChanged?.Invoke(this, EventArgs.Empty);
+        PlayStateChanged?.Invoke(this, EventArgs.Empty);
+        InvalidateVisual();
     }
 
     /// <summary>수명 보기에서 머묾을 몇 바퀴 돈 뒤 내리는가.</summary>
@@ -298,8 +310,11 @@ public sealed partial class ViewportView
         get => _emojiHoldCycles;
         set
         {
-            _emojiHoldCycles = Math.Clamp(value, 1, 20);
+            int cycles = Math.Clamp(value, 1, 20);
+            if (_emojiHoldCycles == cycles) return;
+            _emojiHoldCycles = cycles;
             SyncDuration();
+            if (_emojiLife && ShownEmoji is not null) TimeChanged?.Invoke(this, EventArgs.Empty);
             InvalidateVisual();
         }
     }
