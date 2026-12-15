@@ -49,6 +49,26 @@ public sealed partial class EditingUxTests
     }
 
     [Fact]
+    public void SkeletonTogglePreservesSplitAndWorkspace() => InEditor(w =>
+    {
+        w.ChooseWorkspace(WorkspaceKind.Graph);
+        w.ToggleSplit();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(w.AxesLinked);
+        var size = w.Viewport.Bounds;
+        foreach (bool enabled in new[] { true, false, true, false })
+        {
+            w.ShowStageSkeleton = enabled;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(enabled, w.Settings.ShowStageSkeleton);
+            Assert.Equal(enabled, w.HierarchyPathOf("s1", null).Contains("StageZoom_Root  ·  zoom 0"));
+            Assert.Equal(WorkspaceKind.Graph, w.Settings.Workspace);
+            Assert.True(w.AxesLinked);
+            Assert.Equal(size, w.Viewport.Bounds);
+        }
+    });
+
+    [Fact]
     public void CompactLayoutAllowsManualReopen() => InEditor(w =>
     {
         double wide = w.Viewport.Bounds.Width;

@@ -33,7 +33,7 @@ public partial class MainWindow
         SelectedIndex = 0, FontSize = 12, Width = 112, MinHeight = 26
     };
 
-    private void SetupLayouts()
+    private void WireLayoutControls()
     {
         _layoutChoice.SelectionChanged += (_, _) =>
         {
@@ -44,6 +44,10 @@ public partial class MainWindow
         AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Avalonia.Input.Key.Space) _spaceHeld = false; },
             Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         Deactivated += (_, _) => _spaceHeld = false;
+    }
+
+    private void RestoreWorkspace()
+    {
         if (_settings.Workspace != WorkspaceKind.Animation)
             ChooseWorkspace(_settings.Workspace, restoring: true);
         else

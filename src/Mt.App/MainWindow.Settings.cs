@@ -8,7 +8,6 @@ namespace Mt.App;
 // 설정 — 파일에서 읽은 값을 화면에 입히고(창 배치 포함) 다시 적는다. 설정 창 · 단축키 창(F1) · 최근 문서 메뉴.
 public partial class MainWindow
 {
-    /// <summary>설정 → 화면·뷰. 설정 파일에서 읽은 값을 한 번에 입힌다.</summary>
     /// <summary>창 배치(패널 폭·뷰포트/그래프 비율)를 설정에서 입힌다. 스플리터가 바꾼 값은 저장할 때 읽는다.</summary>
     private void ApplyLayout()
     {
@@ -142,6 +141,13 @@ public partial class MainWindow
         }
 
         _recentButton.Flyout = flyout;
+    }
+
+    // 테스트도 실제 체크박스를 통해 변경한다. 작업 공간과 이벤트 연결은 그대로 둔다.
+    internal bool ShowStageSkeleton
+    {
+        get => _showStageSkeleton.IsChecked == true;
+        set => _showStageSkeleton.IsChecked = value;
     }
 
     /// <summary>설정 창의 컨트롤들은 미리 묶어 두고(창을 열 때마다 같은 인스턴스), 바꾸는 즉시 적용한다.</summary>

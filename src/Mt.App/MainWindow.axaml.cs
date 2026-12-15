@@ -301,7 +301,8 @@ public partial class MainWindow : Window
 
         OnDocumentReplaced();
         ApplySettings();
-        SetupLayouts();
+        WireLayoutControls();
+        RestoreWorkspace();
 
         if (_settings.LoadProblem is { } problem)
         {
@@ -1188,18 +1189,6 @@ public partial class MainWindow : Window
             }
         });
         return panel;
-    }
-
-    internal bool ShowStageSkeleton
-    {
-        get => _settings.ShowStageSkeleton;
-        set
-        {
-            _settings.ShowStageSkeleton = value;
-            ApplySettings();
-        SetupLayouts();
-            RebuildHierarchy();
-        }
     }
 
     // ── 문서·목록 갱신 ─────────────────────────────────────────────────
