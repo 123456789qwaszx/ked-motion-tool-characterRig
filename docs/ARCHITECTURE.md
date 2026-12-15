@@ -33,7 +33,9 @@ sequenceDiagram
     participant S as DocumentSession
     participant W as MainWindow
     G->>G: 드래그 중 복사한 키로 미리보기
-    G->>E: 놓을 때 SetKeysMany
+    G->>E: 놓을 때 Batch 안에서 SetKeysMany
+    G->>G: 결과 시각으로 키 다시 선택
+    G->>E: 선택이 달라지면 RecordExternal
     E->>E: Batch 확정 및 이력 한 칸 추가
     E->>S: Changed
     S->>W: EditorChanged
@@ -42,13 +44,12 @@ sequenceDiagram
     G->>G: 곡선 다시 읽기 및 선택 정리
     G->>W: CurvesChanged
     W->>W: 활성 곡선과 채널 박스 갱신
-    G->>G: 결과 시각으로 키 다시 선택
 ```
 
 [포인터 처리](../src/Mt.Graph.Avalonia/GraphEditorView.Pointer.cs)에서 시작해 [편집 이력](../src/Mt.Authoring/Editing/MotionEditor.History.cs)의 `Notify`까지 따라간다. `Changed`가 끝난 뒤 `GraphChanged`가 온다. 이 순서는 `Notify`가 보장한다. 같은 이벤트를 듣는 개별 뷰의 등록 순서에 의존하지 않는다.
 
 - **화면 갱신** — 모션 또는 클립 안에서 키만 바꾸면 `MainWindow.OnEditorChanged`가 목록과 씬 계층을 다시 만들지 않는다. 이모지 키를 바꾸면 수명 표시까지 갱신한다. 채널 박스와 트윈 안내는 그래프가 새 곡선과 선택을 읽은 뒤 갱신한다.
-- **선택 복원** — 키 순서가 바뀔 수 있으므로 `KeySelection.SetByTime`에 곡선과 결과 시각을 넘긴다. `KeyOps.IndexAt`은 정렬된 키에서 허용 오차 안의 첫 항목을 찾는다. 드래그 중 순서가 바뀐 임시 목록에는 적용하지 않는다.
+- **선택 복원** — 키 순서가 바뀔 수 있으므로 `KeySelection.SetByTime`에 곡선과 결과 시각을 넘긴다. `KeyOps.IndexAt`은 정렬된 키에서 허용 오차 안의 첫 항목을 찾는다. 드래그 중 순서가 바뀐 임시 목록에는 적용하지 않는다. 그래프 드래그, 도프 시트 이동·복제·스케일, 시각 입력은 [KeySelection.EditWithSelection](../src/Mt.Graph/Graph/KeySelection.cs)에서 편집과 재선택을 묶는다. `IGraphEditorWithHistory`를 제공하는 호스트에서만 선택 변경을 이력에 붙인다. 기존 `IGraphEditor` 구현은 이전처럼 편집과 재선택만 실행한다.
 - **잠금과 삭제** — 그래프에서 편집할 수 없는 곡선과 키를 걸러낸 뒤 [MainWindow.Selection.cs](../src/Mt.App/MainWindow.Selection.cs)가 도프 시트와 뷰포트에 활성 곡선을 전달한다.
 
 ## 3. 실행 취소와 문서 교체
@@ -58,7 +59,7 @@ sequenceDiagram
 | 키 명령 여러 개 | 바깥 `Batch`가 전후 스냅샷을 비교한다. 문서와 외부 상태가 모두 그대로면 이력과 다시 실행 목록을 유지한다. |
 | 트윈 슬라이더 | `BeginGesture`로 시작하고 `GestureChanged`로 중간값을 알린다. `EndGesture`에서 한 번 확정한다. `CancelGesture`는 시작할 때의 문서와 외부 상태를 복원한다. |
 | 키 없는 포즈 | [ViewportView.Pending.cs](../src/Mt.App/Views/ViewportView.Pending.cs)가 `RecordExternal`로 복원 동작을 등록한다. 포즈만 바뀐 칸은 문서 스냅샷이 없으며 저장 상태도 바꾸지 않는다. |
-| 문서 편집 실행 취소·다시 실행 | `Replay`가 문서와 포즈를 복원하고 `Structure`를 알린다. 기존 자산 객체를 계속 쓰면 편집 대상이 어긋난다. 현재 `Editor.Document`에서 이름과 축으로 다시 찾는다. |
+| 문서 편집 실행 취소·다시 실행 | `Replay`가 문서와 포즈, 해당 편집에 묶인 키 선택을 복원하고 `Structure`를 알린다. 기존 자산 객체를 계속 쓰면 편집 대상이 어긋난다. 현재 `Editor.Document`에서 이름과 축으로 다시 찾는다. |
 | 다른 파일 열기 | [DocumentSession.Replace](../src/Mt.App/Services/DocumentSession.cs)가 이전 편집기의 구독을 해제하고 새 편집기로 바꾼 뒤 `DocumentReplaced`를 보낸다. 창은 새 편집기에 뷰를 연결한다. |
 
 **저장 여부**는 `DocumentSession.IsDirty`가 판정한다. `StateId`는 실행 취소로 저장 시점에 돌아오면 같은 값이 된다. 진행 중인 제스처에 변경이 있으면 `HasGestureChanges`도 확인한다. **캐시 갱신**에는 `Revision`을 쓴다. 문서를 실행 취소해도 이 번호는 증가한다. 제스처 취소로 같은 번호에 다른 문서 객체가 올 수 있다.
@@ -80,4 +81,5 @@ sequenceDiagram
 
 1. **창 열기** — [Program.cs](../src/Mt.App/Program.cs)가 같은 저작본을 연 창에 모션과 미리보기 조건을 전달한다. 전달되지 않으면 [App.axaml.cs](../src/Mt.App/App.axaml.cs)가 첫 위치 인자와 `--motion=`, `--project=`, `--preview=`를 읽어 창을 연다. Story Tools에서 받은 [MotionCue](../src/Mt.App/Services/MotionCue.cs)는 임시 재생 조건이다.
 2. **저작본 저장** — [DocumentSession.Storage.cs](../src/Mt.App/Services/DocumentSession.Storage.cs)가 같은 경로의 원본 변경 여부를 검사하고 제스처를 확정한다. `AtomicFile`로 저작본을 교체한 뒤 저장한 `StateId`를 기록한다. 자동 저장은 복구본만 쓰며 제스처 중에는 건너뛴다.
-3. **게임 파일 반영** — 저작본 옆 `<이름>.game.json`에 지정된 파일은 [GameDelivery.cs](../src/Mt.Authoring/Delivery/GameDelivery.cs)가 처리한다. 저작본이 저장돼도 대상 미지정, 검증 실패, 외부 변경 등으로 게임 파일이 갱신되지 않을 수 있다. `LastDelivery`와 `DeliveryError`, [상태 표시](../src/Mt.App/MainWindow.Project.cs)를 확인한다.
+3. **복구 안내** — 문서를 편집하거나 키 없는 포즈를 만들면 안내를 닫는다. 세션은 안내 때의 문서 `Revision`과 자동 저장본의 내용 지문을 기록한다. 복구·삭제 요청은 한 번만 소비한다. 원본이 있는 문서는 원본 경로, 첫 저장 전에는 복구본 경로를 기준으로 자동 저장과 같은 뮤텍스를 잡고 내용을 확인한다. 파일이 바뀌면 사용자가 다시 선택해야 한다. 복구할 때는 검사한 JSON을 그대로 읽는다.
+4. **게임 파일 반영** — 저작본 옆 `<이름>.game.json`에 지정된 파일은 [GameDelivery.cs](../src/Mt.Authoring/Delivery/GameDelivery.cs)가 처리한다. 저작본이 저장돼도 대상 미지정, 검증 실패, 외부 변경 등으로 게임 파일이 갱신되지 않을 수 있다. `LastDelivery`와 `DeliveryError`, [상태 표시](../src/Mt.App/MainWindow.Project.cs)를 확인한다.

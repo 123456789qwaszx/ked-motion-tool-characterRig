@@ -281,19 +281,18 @@ public sealed partial class DocumentSession
 
     public void Open(string path)
     {
-        Load(path, path);
+        LoadJson(File.ReadAllText(path), path, original: true);
         SchemaDiff change = SchemaChange;
         SetStatus(change.IsEmpty
             ? $"열었다: {path}"
             : $"열었다: {path} — 문서를 지을 때와 스키마가 다르다(문제 줄에 무엇이 달라졌는지 나온다).");
     }
 
-    /// <summary><paramref name="file"/>을 읽어 <paramref name="documentPath"/>의 문서로 든다(자동 저장본을 되살릴 때 둘이 다르다).</summary>
-    private void Load(string file, string? documentPath)
+    // 복구할 때는 확인한 내용 그대로 읽고 원본의 변경 감지 기준은 유지한다.
+    private void LoadJson(string json, string? documentPath, bool original)
     {
-        string json = File.ReadAllText(file);
         MotionDocument document = MotionDocumentJson.Read(json);
-        if (file == documentPath) _diskVersion = Hash(json);
+        if (original) _diskVersion = Hash(json);
         Replace(document, documentPath);
         UnknownKeys = MotionDocumentJson.UnknownKeys(json);
         TryLoadRigFromDocument();
@@ -547,7 +546,8 @@ public sealed partial class DocumentSession
     {
         UnknownKeys = Array.Empty<string>();
         ResetDelivery();
-        _ownRecovery = _recoveryVersion = _offered = null;
+        _ownRecovery = _recoveryVersion = null;
+        _offered = null;
         if (path is null) _diskVersion = null;
         Editor.Changed -= OnEditorChanged;
         Editor = new MotionEditor(document);

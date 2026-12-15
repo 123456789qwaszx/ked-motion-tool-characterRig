@@ -32,3 +32,9 @@ public interface IGraphEditor
     /// <summary>키를 고치는 일 여럿을 되돌리기 한 칸으로 묶는다.</summary>
     void Batch(Action change);
 }
+
+/// <summary>선택 변경도 같은 편집에 묶을 수 있는 그래프 호스트가 제공한다.</summary>
+public interface IGraphEditorWithHistory : IGraphEditor
+{
+    void RecordExternal(Action undo, Action redo);
+}

@@ -207,6 +207,10 @@ public partial class MainWindow : Window
         ApplyLayout();
 
         _session.EditorChanged += (_, e) => OnEditorChanged(e.Kind);
+        _viewport.PendingChanged += (_, _) =>
+        {
+            if (_viewport.HasPending) CloseAutoSavePrompt();
+        };
         _session.DocumentReplaced += (_, _) =>
         {
             CloseAutoSavePrompt(); // 다른 문서가 됐다 — 앞 문서의 물음은 거둔다
@@ -1038,6 +1042,7 @@ public partial class MainWindow : Window
 
     private void OnEditorChanged(MotionChangeKind kind)
     {
+        CloseAutoSavePrompt();
         RefreshTitle();
 
         // 클립 안의 키도 원본 모션만 바꾼다. 이모지 키는 수명 표시를, 이력 복원은 새 문서의 바인딩을 다시 읽는다.

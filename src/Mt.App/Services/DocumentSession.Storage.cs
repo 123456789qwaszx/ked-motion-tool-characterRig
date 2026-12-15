@@ -11,7 +11,11 @@ public sealed partial class DocumentSession
     private string? _diskVersion;
     private string? _ownRecovery;
     private string? _recoveryVersion;
-    private string? _offered;
+    private sealed record AutoSaveOffer(string Path, string Version, long Revision);
+    private AutoSaveOffer? _offered;
+
+    internal sealed class AutoSaveChangedException() : IOException("자동 저장본이 바뀌었습니다. 최신 내용을 다시 확인하세요.");
+
     internal string RecoveryFolder { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ked", "CharacterRig", "Recovery");
 
@@ -59,30 +63,45 @@ public sealed partial class DocumentSession
 
     public string? NewerAutoSave()
     {
-        _offered = RecoveryFiles().Where(p => p != _ownRecovery).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-        return _offered;
-    }
-
-    private string Offered() => _offered ?? NewerAutoSave() ?? throw new IOException("복구할 자동 저장본이 없습니다.");
-
-    public void RecoverAutoSave()
-    {
-        string recovery = Offered();
-        if (ExternallyChanged) throw new IOException("원본이 변경되었습니다. 다시 열어 주세요.");
-        Load(recovery, DocumentPath);
-        _savedStateId = -1;
-        _ownRecovery = recovery;
-        _recoveryVersion = VersionOf(recovery);
-        SetStatus($"자동 저장본을 되살렸다: {Path.GetFileName(recovery)} — 저장해야 문서에 남는다.");
-    }
-
-    public void DiscardAutoSave()
-    {
-        string path = Offered();
-        File.Delete(path);
         _offered = null;
-        SetStatus($"자동 저장본을 지웠다: {Path.GetFileName(path)}");
+        string? path = RecoveryFiles().Where(p => p != _ownRecovery).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+        if (path is null || VersionOf(path) is not { } version) return null;
+        _offered = new AutoSaveOffer(path, version, Editor.Revision);
+        return path;
     }
+
+    // 한 번 안내한 파일과 내용에만 답을 적용한다. 경로가 같아도 다른 세션이 갱신했을 수 있다.
+    private void ApplyOffer(Action<AutoSaveOffer, string> apply)
+    {
+        var offer = _offered ?? throw new IOException("복구할 자동 저장본이 없습니다.");
+        _offered = null;
+        if (Editor.InGesture || IsDirty || Editor.Revision != offer.Revision)
+            throw new IOException("편집을 시작해 자동 저장본을 그대로 두었습니다.");
+
+        Serialized(DocumentPath ?? offer.Path, () =>
+        {
+            if (ExternallyChanged) throw new IOException("원본이 변경되었습니다. 다시 열어 주세요.");
+            if (!File.Exists(offer.Path)) throw new AutoSaveChangedException();
+            string json = File.ReadAllText(offer.Path);
+            if (Hash(json) != offer.Version) throw new AutoSaveChangedException();
+            apply(offer, json);
+        });
+    }
+
+    public void RecoverAutoSave() => ApplyOffer((offer, json) =>
+    {
+        LoadJson(json, DocumentPath, original: false);
+        _savedStateId = -1;
+        _ownRecovery = offer.Path;
+        _recoveryVersion = offer.Version;
+        SetStatus($"자동 저장본을 되살렸다: {Path.GetFileName(offer.Path)} — 저장해야 문서에 남는다.");
+    });
+
+    public void DiscardAutoSave() => ApplyOffer((offer, _) =>
+    {
+        File.Delete(offer.Path);
+        SetStatus($"자동 저장본을 지웠다: {Path.GetFileName(offer.Path)}");
+    });
 
     public string? AutoSave()
     {
@@ -91,7 +110,7 @@ public sealed partial class DocumentSession
         var primary = DocumentPath != null ? AutoSavePathFor(DocumentPath)
             : Path.Combine(RecoveryFolder, $"{Guid.NewGuid():N}.autosave.motion-authoring.json");
         string json = MotionDocumentJson.Write(Editor.Document);
-        Serialized(DocumentPath ?? primary, () =>
+        Serialized(DocumentPath ?? _ownRecovery ?? primary, () =>
         {
             // 기존 복구본을 '나중에'로 둔 경우와 다른 세션의 파일을 모두 보존한다.
             string path = _ownRecovery != null && VersionOf(_ownRecovery) == _recoveryVersion
@@ -104,15 +123,22 @@ public sealed partial class DocumentSession
         return _ownRecovery;
     }
 
-    public void DropOwnAutoSave()
+    public void DropOwnAutoSave() => DropOwnAutoSave(DocumentPath);
+
+    private void DropOwnAutoSave(string? originalPath)
     {
-        if (_ownRecovery is { } path && VersionOf(path) == _recoveryVersion) File.Delete(path);
-        _ownRecovery = _recoveryVersion = null;
+        if (_ownRecovery is not { } path) return;
+        Serialized(originalPath ?? path, () =>
+        {
+            if (VersionOf(path) == _recoveryVersion) File.Delete(path);
+            _ownRecovery = _recoveryVersion = null;
+        });
     }
 
     public void Save(string? path = null)
     {
         string target = path ?? DocumentPath ?? throw new InvalidOperationException("저장할 경로가 없습니다.");
+        string? originalPath = DocumentPath;
         bool same = DocumentPath is { } old && Identity(old) == Identity(target);
         Serialized(target, () =>
         {
@@ -124,12 +150,13 @@ public sealed partial class DocumentSession
             AtomicFile.WriteAllText(target, json);
             _diskVersion = Hash(json);
             DocumentPath = target;
+            _offered = null;
             _savedStateId = Editor.StateId;
             UnknownKeys = Array.Empty<string>();
             ResetDelivery();
             SetStatus($"저장했다: {target}");
             DeliverToGame(target);
-            DropOwnAutoSave();
         });
+        DropOwnAutoSave(originalPath);
     }
 }

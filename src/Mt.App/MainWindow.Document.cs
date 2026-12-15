@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Mt.App.Services;
 
 namespace Mt.App;
 
@@ -160,7 +161,9 @@ public partial class MainWindow
     /// 문서를 연 뒤 — 자동 저장본이 문서보다 새로우면(저장하지 못하고 끝났다) 되살릴지 묻는다.
     /// 되살리기 · 지우기 · 나중에(그대로 둔다 — 다음에 열 때 또 묻는다).
     /// </summary>
-    private void OfferAutoSave()
+    private void OfferAutoSave() => OfferAutoSave(changed: false);
+
+    private void OfferAutoSave(bool changed)
     {
         CloseAutoSavePrompt();
 
@@ -172,11 +175,9 @@ public partial class MainWindow
         var recover = new Button { Content = "되살리기", MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
         var discard = new Button { Content = "자동 저장본 지우기", MinWidth = 130, HorizontalContentAlignment = HorizontalAlignment.Center };
         var later = new Button { Content = "나중에", MinWidth = 70, HorizontalContentAlignment = HorizontalAlignment.Center };
-        recover.Click += (_, _) => AnswerAutoSave(AutoSaveAnswer.Recover);
-        discard.Click += (_, _) => AnswerAutoSave(AutoSaveAnswer.Discard);
-        later.Click += (_, _) => AnswerAutoSave(AutoSaveAnswer.Later);
-
         var panel = new StackPanel { Margin = new Thickness(16), Spacing = 12 };
+        if (changed)
+            panel.Children.Add(new TextBlock { Text = "자동 저장본이 바뀌었습니다. 새 저장본을 다시 확인하세요.", FontWeight = FontWeight.SemiBold });
         panel.Children.Add(new TextBlock { Text = _session.DocumentPath == null ? "첫 저장 전에 닫힌 문서가 있습니다." : "저장한 문서보다 새로운 자동 저장본이 있다.", FontWeight = FontWeight.SemiBold });
         panel.Children.Add(new TextBlock
         {
@@ -195,6 +196,9 @@ public partial class MainWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = panel,
         };
+        recover.Click += (_, _) => AnswerAutoSave(window, AutoSaveAnswer.Recover);
+        discard.Click += (_, _) => AnswerAutoSave(window, AutoSaveAnswer.Discard);
+        later.Click += (_, _) => AnswerAutoSave(window, AutoSaveAnswer.Later);
         window.Closed += (_, _) =>
         {
             if (ReferenceEquals(_autoSaveWindow, window))
@@ -213,22 +217,33 @@ public partial class MainWindow
         Later,
     }
 
-    private void AnswerAutoSave(AutoSaveAnswer answer)
+    private void AnswerAutoSave(Window? window, AutoSaveAnswer answer)
     {
+        if (window is null || !ReferenceEquals(window, _autoSaveWindow)) return;
         CloseAutoSavePrompt();
-
-        switch (answer)
+        if (answer == AutoSaveAnswer.Later)
         {
-            case AutoSaveAnswer.Recover:
-                Guard("자동 저장본 되살리기", () => { _session.RecoverAutoSave(); SelectOnOpen(null); });
-                break;
-            case AutoSaveAnswer.Discard:
-                Guard("자동 저장본 지우기", _session.DiscardAutoSave);
-                break;
-            default:
-                _session.SetStatus("자동 저장본은 그대로 두었다 — 다음에 열 때 다시 묻는다.");
-                break;
+            _session.SetStatus("자동 저장본은 그대로 두었다 — 다음에 열 때 다시 묻는다.");
+            return;
         }
+
+        Guard("자동 저장본", () =>
+        {
+            try
+            {
+                if (answer == AutoSaveAnswer.Discard) _session.DiscardAutoSave();
+                else
+                {
+                    _session.RecoverAutoSave();
+                    SelectOnOpen(null);
+                }
+            }
+            catch (DocumentSession.AutoSaveChangedException)
+            {
+                _session.SetStatus("자동 저장본이 변경되거나 사라져 이전 요청을 취소했습니다.");
+                OfferAutoSave(changed: true);
+            }
+        });
     }
 
     private void CloseAutoSavePrompt()
@@ -253,7 +268,7 @@ public partial class MainWindow
     internal bool AutoSavePromptOpen => _autoSaveWindow is not null;
 
     /// <summary>자동 저장본의 물음에 답한다 — "recover" · "discard" · "later".</summary>
-    internal void AnswerAutoSaveFromForm(string answer) => AnswerAutoSave(answer switch
+    internal void AnswerAutoSaveFromForm(string answer) => AnswerAutoSave(_autoSaveWindow, answer switch
     {
         "recover" => AutoSaveAnswer.Recover,
         "discard" => AutoSaveAnswer.Discard,

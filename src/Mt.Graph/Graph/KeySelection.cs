@@ -77,6 +77,38 @@ public sealed class KeySelection : IReadOnlyCollection<KeyRef>
         Raise();
     }
 
+    /// <summary>키 편집과 결과 선택을 함께 확정한다. 인덱스는 그때의 문서 스냅샷에서만 유효하다.</summary>
+    public void EditWithSelection(IGraphEditor editor, string name, Func<MotionAsset?> currentMotion, Action edit)
+    {
+        if (editor is not IGraphEditorWithHistory history)
+        {
+            edit();
+            return;
+        }
+
+        editor.Batch(() =>
+        {
+            var before = _keys.ToArray();
+            edit();
+            if (_keys.SetEquals(before)) return;
+            RecordSelection(history, name, currentMotion, before, _keys.ToArray());
+        });
+    }
+
+    // 이력에 드래그 미리보기나 편집 명령을 붙잡아 두지 않는다.
+    private void RecordSelection(IGraphEditorWithHistory history, string name,
+        Func<MotionAsset?> currentMotion, KeyRef[] before, KeyRef[] after)
+    {
+        void Restore(KeyRef[] keys)
+        {
+            // 이미 다른 문서나 모션을 보고 있다면 그쪽 선택은 건드리지 않는다.
+            if (currentMotion() is not { } motion || !ReferenceEquals(motion, history.FindMotion(name))) return;
+            Set(keys.Where(k => k.Resolve(motion) is not null));
+        }
+
+        history.RecordExternal(() => Restore(before), () => Restore(after));
+    }
+
     /// <summary>편집으로 인덱스가 바뀐 키를 새 시각으로 한 번에 다시 선택한다.</summary>
     public void SetByTime(MotionAsset? motion, IEnumerable<(CurveRef Curve, float T)> targets)
     {

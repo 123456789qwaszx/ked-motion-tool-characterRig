@@ -419,7 +419,7 @@ public sealed partial class DopeSheetView : Control
             return;
         }
 
-        SelectMoved(_editor.MoveKeys(_motionName, _flags.Editable(_selection), (float)deltaSeconds, Snapper()));
+        SelectMoved(() => _editor.MoveKeys(_motionName, _flags.Editable(_selection), (float)deltaSeconds, Snapper()));
     }
 
     public void DuplicateSelection(double offsetSeconds)
@@ -429,7 +429,7 @@ public sealed partial class DopeSheetView : Control
             return;
         }
 
-        SelectMoved(_editor.DuplicateKeys(_motionName, _flags.Editable(_selection), (float)offsetSeconds, Snapper()));
+        SelectMoved(() => _editor.DuplicateKeys(_motionName, _flags.Editable(_selection), (float)offsetSeconds, Snapper()));
     }
 
     public void ScaleSelection(double pivotSeconds, double factor)
@@ -439,13 +439,17 @@ public sealed partial class DopeSheetView : Control
             return;
         }
 
-        SelectMoved(_editor.ScaleKeys(_motionName, _flags.Editable(_selection), (float)pivotSeconds, (float)factor, Snapper()));
+        SelectMoved(() => _editor.ScaleKeys(_motionName, _flags.Editable(_selection), (float)pivotSeconds, (float)factor, Snapper()));
     }
 
-    private void SelectMoved(List<(CurveRef Curve, float T)> moved)
+    private void SelectMoved(Func<List<(CurveRef Curve, float T)>> move)
     {
-        // 거부된 조작은 선택도 그대로 둔다.
-        if (moved.Count != 0) SelectByTime(moved);
+        if (_editor is null || _motionName is null) return;
+        _selection.EditWithSelection(_editor, _motionName, () => Motion, () =>
+        {
+            var moved = move();
+            if (moved.Count != 0) SelectByTime(moved);
+        });
     }
 
     private Func<float, float>? Snapper() => SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null;

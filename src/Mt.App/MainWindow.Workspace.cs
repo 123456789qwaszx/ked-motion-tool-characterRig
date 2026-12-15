@@ -158,7 +158,7 @@ public partial class MainWindow
 
     internal void MoveKeyTime(string text)
     {
-        if (_refreshing || _graph.Motion is not { } m || _selection.Count == 0) return;
+        if (_refreshing || _graph.Motion is not { } m || _graph.MotionName is not { } name || _selection.Count == 0) return;
         long revision = _session.Editor.Revision;
         Guard("키 시각", () =>
         {
@@ -173,9 +173,12 @@ public partial class MainWindow
             if (keys.Any(k => _flags.IsLocked(k.Curve) || k.Resolve(m) is not { } key ||
                 key.T + delta < -MotionRules.Tolerance || key.T + delta > m.Duration + MotionRules.Tolerance))
                 throw new InvalidOperationException("잠금 또는 모션 범위를 확인하세요.");
-            var moved = _session.Editor.MoveKeys(m.Name, keys, (float)delta);
-            if (moved.Count == 0) throw new InvalidOperationException("같은 축에 키가 겹쳐 이동하지 않았습니다.");
-            _selection.SetByTime(m, moved);
+            _selection.EditWithSelection(_session.Editor, name, () => _graph.Motion, () =>
+            {
+                var moved = _session.Editor.MoveKeys(name, keys, (float)delta);
+                if (moved.Count == 0) _session.SetStatus("키 시각 실패: 같은 축에 키가 겹쳐 이동하지 않았습니다.");
+                else _selection.SetByTime(m, moved);
+            });
         });
         // 성공한 이동은 편집기 알림에서 표시한다. 거부된 입력만 원래 시각으로 복원한다.
         if (_session.Editor.Revision == revision) RefreshKeyInspector();

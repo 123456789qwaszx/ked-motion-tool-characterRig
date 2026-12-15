@@ -372,8 +372,11 @@ public sealed partial class GraphEditorView
 
         if (_preview.Keys.Any(_flags.IsLocked) || PreviewCollision() is not null) return;
         var edits = _preview.Select(pair => (pair.Key, (IEnumerable<KeyAsset>)pair.Value)).ToList();
-        _editor.SetKeysMany(_motionName, edits);
-        SelectByTime(moved);
+        _selection.EditWithSelection(_editor, _motionName, () => Motion, () =>
+        {
+            _editor.SetKeysMany(_motionName, edits);
+            SelectByTime(moved);
+        });
         UpdateRegion();
     }
 

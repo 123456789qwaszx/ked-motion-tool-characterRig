@@ -2,7 +2,7 @@
 
 [프로젝트 구조와 이벤트 순서](ARCHITECTURE.md) · [인수인계](HANDOFF.md) · [성능 측정](PERFORMANCE.md) · [사용법](USER-GUIDE.md)
 
-[애니메이터 작업 흐름 검증](QA-ANIMATOR.md)에서 M08 이후 확인한 복구·삭제·키 선택 문제와 재현 절차를 확인한다.
+[애니메이터 작업 흐름 검증](QA-ANIMATOR.md)에서 복구·삭제·키 선택 문제의 재현 절차와 Q01~Q04 수정 후 검증 결과를 확인한다.
 
 ## 1. 빌드 · 테스트 · CI
 

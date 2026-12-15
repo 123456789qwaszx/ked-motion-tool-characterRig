@@ -16,7 +16,7 @@ namespace Mt.Authoring.Editing;
 /// 편집 중 자연스러운 중간 상태다. 어긋남은 <c>MotionValidator</c>가 계속 알리고, 내보내기만 막는다.
 /// 단 하나, 키 목록의 시각 오름차순은 편집기가 지킨다(그래프가 그것을 전제한다).
 /// </summary>
-public sealed partial class MotionEditor : IGraphEditor
+public sealed partial class MotionEditor : IGraphEditorWithHistory
 {
     private const int MaxHistory = 200;
 

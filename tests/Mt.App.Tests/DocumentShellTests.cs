@@ -1,6 +1,7 @@
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Mt.App.Services;
 using Mt.Authoring.Editing;
 
 namespace Mt.App.Tests;
@@ -191,6 +192,65 @@ public class DocumentShellTests
         window.AsksBeforeDiscard = true;
         Assert.True(File.Exists(autosave));
         return path;
+    }
+
+    [Fact]
+    public void EditDismissesRecoveryAndLateAnswerCannotReplaceUndoHistory()
+    {
+        Run((window, directory) =>
+        {
+            string path = LeaveAutoSave(window, directory);
+            window.OpenDocument(path);
+            Assert.True(window.AutoSavePromptOpen);
+            var editor = window.Session.Editor;
+            window.AddPresetFromForm("bow");
+            Assert.False(window.AutoSavePromptOpen);
+            window.AnswerAutoSaveFromForm("recover");
+            Assert.Same(editor, window.Session.Editor);
+            Assert.NotNull(editor.Document.Find("bow"));
+            Assert.True(window.Session.IsDirty);
+            Assert.True(File.Exists(DocumentSession.AutoSavePathFor(path)));
+            editor.Undo();
+            Assert.Null(editor.Document.Find("bow"));
+            editor.Redo();
+            Assert.NotNull(editor.Document.Find("bow"));
+        });
+    }
+
+    [Theory]
+    [InlineData("discard")]
+    [InlineData("recover")]
+    public void ChangedDraftNeedsFreshConfirmationEvenWithSameTimestamp(string answer)
+    {
+        Run((window, directory) =>
+        {
+            string path = Path.Combine(directory, "take.motion-authoring.json");
+            var writer = new DocumentSession();
+            writer.Editor.AddMotion("nod", "character", 1);
+            writer.Save(path);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+            writer.Editor.SetDuration("nod", 2);
+            var draft = writer.AutoSave()!;
+            var timestamp = File.GetLastWriteTimeUtc(draft);
+            window.OpenDocument(path);
+            Assert.True(window.AutoSavePromptOpen);
+
+            writer.Editor.SetDuration("nod", 3);
+            Assert.Equal(draft, writer.AutoSave());
+            File.SetLastWriteTimeUtc(draft, timestamp);
+            var latest = File.ReadAllBytes(draft);
+            window.AnswerAutoSaveFromForm(answer);
+            Assert.True(File.Exists(draft));
+            Assert.Equal(latest, File.ReadAllBytes(draft));
+            Assert.Equal(1, window.Session.Editor.Document.Find("nod")!.Duration);
+            Assert.False(window.Session.IsDirty);
+            Assert.True(window.AutoSavePromptOpen);
+
+            window.AnswerAutoSaveFromForm(answer);
+            Assert.False(window.AutoSavePromptOpen);
+            Assert.Equal(answer == "recover", File.Exists(draft));
+            Assert.Equal(answer == "recover" ? 3 : 1, window.Session.Editor.Document.Find("nod")!.Duration);
+        });
     }
 
     [Fact]

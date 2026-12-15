@@ -50,6 +50,41 @@ public sealed class RecoveryTests : IDisposable
     }
 
     [Fact]
+    public void EditThenUndoInvalidatesTheOfferEvenWhenDocumentIsClean()
+    {
+        var writer = new DocumentSession { RecoveryFolder = _dir };
+        writer.Editor.AddMotion("prior", "character", 1);
+        var reader = new DocumentSession { RecoveryFolder = _dir };
+        var draft = writer.AutoSave()!;
+        Assert.Equal(draft, reader.NewerAutoSave());
+
+        reader.Editor.AddMotion("new", "character", 2);
+        reader.Editor.Undo();
+        Assert.False(reader.IsDirty);
+        Assert.Throws<IOException>(reader.RecoverAutoSave);
+        Assert.True(File.Exists(draft));
+        reader.Editor.Redo();
+        Assert.NotNull(reader.Editor.Document.Find("new"));
+    }
+
+    [Fact]
+    public void StaleAnswerCannotTargetANewerUnsavedDraft()
+    {
+        var writer = new DocumentSession { RecoveryFolder = _dir };
+        writer.Editor.AddMotion("a", "character", 1);
+        var reader = new DocumentSession { RecoveryFolder = _dir };
+        string file = writer.AutoSave()!;
+        Assert.Equal(file, reader.NewerAutoSave());
+        writer.Editor.SetDuration("a", 3);
+        Assert.Equal(file, writer.AutoSave());
+        Assert.Throws<DocumentSession.AutoSaveChangedException>(reader.DiscardAutoSave);
+        Assert.Throws<IOException>(reader.DiscardAutoSave);
+        Assert.Equal(file, reader.NewerAutoSave());
+        reader.RecoverAutoSave();
+        Assert.Equal(3, reader.Editor.Document.Find("a")!.Duration);
+    }
+
+    [Fact]
     public void ForwardToExistingWindow()
     {
         string file = Path.Combine(_dir, "공유 1.motion-authoring.json");
