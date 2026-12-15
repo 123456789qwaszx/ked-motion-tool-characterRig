@@ -37,4 +37,7 @@ public interface IGraphEditor
 public interface IGraphEditorWithHistory : IGraphEditor
 {
     void RecordExternal(Action undo, Action redo);
+
+    /// <summary>문서 변경에 따르는 선택 복원. 기존 호스트는 외부 상태와 같은 방식으로 기록한다.</summary>
+    void RecordSelection(Action undo, Action redo) => RecordExternal(undo, redo);
 }

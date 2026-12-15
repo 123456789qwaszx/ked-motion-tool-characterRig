@@ -56,8 +56,15 @@ sequenceDiagram
 
 ## 3. 실행 취소와 문서 교체
 
+[공통 이력](../src/Mt.Authoring/Editing/MotionEditor.History.cs)은 두 형식을 한 스택에서 처리한다. [변경 기록](../src/Mt.Authoring/Editing/MotionEditor.Changes.cs)의 `Apply`는 반대 방향에서 적용할 기록을 반환한다. 현재 `StateId`와 대상이 일치하고 문서와 외부 상태 복원이 성공한 뒤에만 스택을 이동한다. 한도는 200칸이다.
+
+모션과 이모지 타임라인의 식별자는 편집기 안에서만 유효하다. 전체 복원 시 `AllMotions` 순서로 식별자를 다시 연결한다. 동일한 내용으로 객체만 교체한 묶음은 시작 시점의 식별자를 유지한다. 길이와 단일 축을 직접 편집한 뒤에는 이전 문서의 캐시를 비운다. 이후 전체 복원이 필요하면 그때의 문서로 반대쪽 기록을 만든다.
+
 | 작업 | 이력과 화면에서 확인할 점 |
 |---|---|
+| 단독 길이 변경 | `SetDuration`은 모션과 전후 길이만 기록한다. 같은 값이면 이력과 저장 표시를 유지한다. |
+| 기존 채널의 단독 축 변경 | `SetKeys`, 단일 항목 `SetKeysMany`, `UpdateKey`는 [키 구간](../src/Mt.Authoring/Editing/MotionEditor.CurveChange.cs)만 기록한다. 정렬과 이웃 탄젠트 계산을 끝낸 뒤 같은 앞뒤 구간을 제외한다. 복원할 때 채널의 유일성, 축 존재 여부, 키 수와 교체할 구간을 검사한다. |
+| 붙여넣기·등간격·시간 반전 | `KeySelection.EditAndSelect`가 원래 선택과 결과 선택을 바깥 묶음 안에서 기록한다. 선택만 바뀐 경우 다시 실행 분기를 보존한다. |
 | 키 명령 여러 개 | 바깥 `Batch`가 전후 스냅샷을 비교한다. 문서와 외부 상태가 모두 그대로면 이력과 다시 실행 목록을 유지한다. |
 | 트윈 슬라이더 | `BeginGesture`로 시작하고 `GestureChanged`로 중간값을 알린다. `EndGesture`에서 한 번 확정한다. `CancelGesture`는 시작할 때의 문서와 외부 상태를 복원한다. |
 | 키 없는 포즈 | [ViewportView.Pending.cs](../src/Mt.App/Views/ViewportView.Pending.cs)가 `RecordExternal`로 복원 동작을 등록한다. 포즈만 바뀐 칸은 문서 스냅샷이 없으며 저장 상태도 바꾸지 않는다. |

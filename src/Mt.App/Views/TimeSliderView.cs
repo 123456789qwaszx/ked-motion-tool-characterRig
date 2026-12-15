@@ -298,8 +298,8 @@ public sealed class TimeSliderView : Control
         clipboard = clipboard.ForPaste(Flags);
         if (clipboard.Count == 0) return false;
         float at = (float)SnapTime(Clock?.Time ?? 0);
-        List<KeyRef> pasted = _editor.PasteKeys(_motionName, clipboard, at, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null);
-        _selection.Set(pasted);
+        _selection.EditAndSelect(_editor, _motionName, () => Motion,
+            () => _editor.PasteKeys(_motionName, clipboard, at, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null));
         return true;
     }
 

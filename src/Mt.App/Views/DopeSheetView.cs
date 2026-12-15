@@ -206,7 +206,8 @@ public sealed partial class DopeSheetView : Control
         clipboard = clipboard.ForPaste(_flags);
         if (clipboard.Count == 0 || EditTime is not { } time) return;
         float at = (float)SnapTime(time);
-        _selection.Set(_editor.PasteKeys(_motionName, clipboard, at, Snapper()));
+        _selection.EditAndSelect(_editor, _motionName, () => Motion,
+            () => _editor.PasteKeys(_motionName, clipboard, at, Snapper()));
     }
 
     public string? MotionName => _motionName;

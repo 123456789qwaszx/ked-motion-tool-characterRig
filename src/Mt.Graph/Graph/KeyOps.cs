@@ -111,7 +111,7 @@ public static class KeyOps
 
                 if (indices.Contains(i))
                 {
-                    copy.V = map(curve.Keys[i]);
+                    copy.V = map(MotionKeyEdits.Clone(curve.Keys[i]));
                 }
 
                 result.Add(copy);

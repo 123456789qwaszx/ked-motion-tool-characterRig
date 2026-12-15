@@ -55,7 +55,8 @@ public partial class MainWindow
             float scale = 1;
             if (op == KeyOperation.Amplitude && (!TryFloat(amount.Text ?? "", out scale) || !float.IsFinite(scale)))
                 throw new InvalidOperationException("유효한 배율을 입력하세요.");
-            _selection.Set(_session.Editor.TransformKeys(motion.Name, selection, op, scale));
+            _selection.EditAndSelect(_session.Editor, motion.Name, () => _graph.Motion,
+                () => _session.Editor.TransformKeys(motion.Name, selection, op, scale));
         }
 
         return Popup("모션 편집",

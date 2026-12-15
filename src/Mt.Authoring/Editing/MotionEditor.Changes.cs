@@ -1,0 +1,90 @@
+using System.Runtime.CompilerServices;
+using Mt.Authoring.Model;
+using Mt.Authoring.Serialization;
+
+namespace Mt.Authoring.Editing;
+
+public sealed partial class MotionEditor
+{
+    // 각 기록은 현재 상태를 확인하고 한 방향으로 적용한 뒤 반대 방향의 기록을 돌려준다.
+    private abstract record HistoryChange
+    {
+        public abstract HistoryChange Apply(MotionEditor editor);
+    }
+
+    // 이름 변경과 문서 복원을 넘어 같은 모션을 찾되, 이력이 모델 자체를 붙잡지는 않는다.
+    private sealed class MotionToken { }
+    private readonly ConditionalWeakTable<MotionAsset, MotionToken> _tokens = new();
+    private MotionToken TokenOf(MotionAsset motion) => _tokens.GetValue(motion, static _ => new MotionToken());
+
+    private sealed record Snapshot(byte[] Bytes, MotionToken[] Tokens) : HistoryChange
+    {
+        public override HistoryChange Apply(MotionEditor editor)
+        {
+            var inverse = editor._committed ?? editor.Capture();
+            editor.Restore(this);
+            return inverse;
+        }
+    }
+
+    internal int SnapshotCount { get; private set; }
+
+    private Snapshot Capture()
+    {
+        SnapshotCount++;
+        return new Snapshot(MotionDocumentJson.Snapshot(Document), Document.AllMotions.Select(TokenOf).ToArray());
+    }
+
+    private void Restore(Snapshot snapshot)
+    {
+        var restored = MotionDocumentJson.Restore(snapshot.Bytes);
+        BindTokens(restored, snapshot.Tokens);
+        Document = restored;
+    }
+
+    private void BindTokens(MotionDocument document, MotionToken[] tokens)
+    {
+        int index = 0;
+        foreach (var motion in document.AllMotions)
+            _tokens.AddOrUpdate(motion, tokens[index++]);
+    }
+
+    private readonly record struct MotionTarget(string Name, MotionToken Token)
+    {
+        public MotionAsset Resolve(MotionEditor editor)
+        {
+            if (editor.Document.Find(Name) is not { } motion || editor.TokenOf(motion) != Token)
+                throw new InvalidOperationException("이력의 대상 모션이 바뀌었습니다.");
+            return motion;
+        }
+    }
+
+    private sealed record DurationChange(MotionTarget Target, float From, float To) : HistoryChange
+    {
+        public override HistoryChange Apply(MotionEditor editor)
+        {
+            var motion = Target.Resolve(editor);
+            if (motion.Duration != From) throw new InvalidOperationException("모션 길이가 이력과 다릅니다.");
+            motion.Duration = To;
+            return new DurationChange(Target, To, From);
+        }
+    }
+
+    // 단독 명령만 이 길로 온다. 바깥 Batch나 제스처가 있으면 그 작업이 복원을 책임진다.
+    private void CommitLocal(HistoryChange inverse, MotionChangeKind kind)
+    {
+        _committed = null;
+        RecordCommit(inverse, Array.Empty<ExternalEdit>());
+        Notify(kind);
+    }
+
+    private void ChangeDuration(MotionAsset motion, float seconds)
+    {
+        EnsureBoundary();
+        if (!float.IsFinite(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
+        if (motion.Duration == seconds) return;
+        var inverse = new DurationChange(new MotionTarget(motion.Name, TokenOf(motion)), seconds, motion.Duration);
+        motion.Duration = seconds;
+        CommitLocal(inverse, MotionChangeKind.Metadata);
+    }
+}

@@ -339,8 +339,8 @@ public sealed partial class GraphEditorView : Control
         clipboard = clipboard.ForPaste(_flags, PasteTargets(clipboard));
         if (clipboard.Count == 0 || EditTime is not { } time) return;
         float at = (float)SnapTime(time);
-        List<KeyRef> pasted = _editor.PasteKeys(_motionName, clipboard, at, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null);
-        _selection.Set(pasted);
+        _selection.EditAndSelect(_editor, _motionName, () => Motion,
+            () => _editor.PasteKeys(_motionName, clipboard, at, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null));
     }
 
     private List<CurveRef>? PasteTargets(KeyClipboard clipboard)

@@ -1,18 +1,18 @@
+using Mt.Authoring.Graph;
 using Mt.Authoring.Model;
-using Mt.Authoring.Serialization;
 
 namespace Mt.Authoring.Editing;
 
 public sealed partial class MotionEditor
 {
-    // 스냅샷이 없는 칸은 키 없는 포즈만 바꾼다. 문서의 저장 상태도 그대로다.
-    private sealed record ExternalEdit(Action Undo, Action Redo);
-    private sealed record HistoryEntry(byte[]? Snapshot, long State, IReadOnlyList<ExternalEdit> Sides);
+    // 문서 변경이 없는 칸은 미확정 포즈만 바꾼다. 저장 상태는 그대로다.
+    private sealed record ExternalEdit(Action Undo, Action Redo, bool SelectionOnly = false);
+    private sealed record HistoryEntry(HistoryChange? Change, long Expected, long State, IReadOnlyList<ExternalEdit> Sides);
 
-    private sealed class Edit(MotionChangeKind kind, byte[] before, bool gesture)
+    private sealed class Edit(MotionChangeKind kind, Snapshot before, bool gesture)
     {
         public MotionChangeKind Kind { get; } = kind;
-        public byte[] Before { get; } = before;
+        public Snapshot Before { get; } = before;
         public bool Gesture { get; } = gesture;
         public bool Previewed { get; set; }
         public List<ExternalEdit> Sides { get; } = new();
@@ -24,7 +24,7 @@ public sealed partial class MotionEditor
     private long _nextState;
     // 현재 이력 위치의 확정본. Undo/Redo가 반대쪽 스택에 넣을 때 같은 문서를 다시 직렬화하지 않는다.
     // 새 편집은 항상 실제 문서에서 시작한다. 파일을 읽으며 정규화한 내용도 그대로 보존한다.
-    private byte[]? _committed;
+    private Snapshot? _committed;
 
     /// <summary>저장 위치를 비교하는 문서 상태 번호. Revision과 달리 Undo/Redo로 돌아오며 분기하면 새 번호를 받는다.</summary>
     public long StateId { get; private set; }
@@ -43,12 +43,12 @@ public sealed partial class MotionEditor
         if (source.Count == 0) return;
 
         HistoryEntry entry = source[^1];
+        if (StateId != entry.Expected) throw new InvalidOperationException("현재 문서와 이력 위치가 다릅니다.");
         MotionDocument previous = Document;
-        byte[]? inverse = entry.Snapshot is null ? null : _committed ?? MotionDocumentJson.Snapshot(previous);
         IsRestoring = true;
         try
         {
-            if (entry.Snapshot is not null) Document = MotionDocumentJson.Restore(entry.Snapshot);
+            HistoryChange? inverse = entry.Change?.Apply(this);
 
             // 문서와 포즈가 모두 복원된 뒤에만 이력의 위치를 바꾼다.
             int applied = 0;
@@ -62,7 +62,8 @@ public sealed partial class MotionEditor
             }
             catch
             {
-                Document = previous;
+                if (entry.Change is Snapshot) Document = previous;
+                else inverse?.Apply(this);
                 while (applied > 0)
                 {
                     if (undo) entry.Sides[^applied].Redo();
@@ -73,10 +74,10 @@ public sealed partial class MotionEditor
             }
 
             source.RemoveAt(source.Count - 1);
-            destination.Add(entry with { Snapshot = inverse, State = StateId });
-            if (entry.Snapshot is not null)
+            destination.Add(entry with { Change = inverse, Expected = entry.State, State = StateId });
+            if (entry.Change is not null)
             {
-                _committed = entry.Snapshot;
+                _committed = entry.Change as Snapshot;
                 StateId = entry.State;
                 Revision++;
                 Notify(MotionChangeKind.Structure);
@@ -99,6 +100,7 @@ public sealed partial class MotionEditor
         document.EnsureDefaultScene();
         Document = document;
         _committed = null;
+        _tokens.Clear();
         _undo.Clear();
         _redo.Clear();
         StateId = ++_nextState;
@@ -115,7 +117,14 @@ public sealed partial class MotionEditor
 
         var side = new ExternalEdit(undo, redo);
         if (_edit is not null) _edit.Sides.Add(side);
-        else Push(new HistoryEntry(null, StateId, new[] { side }));
+        else RecordCommit(null, new[] { side });
+    }
+
+    void IGraphEditorWithHistory.RecordSelection(Action undo, Action redo)
+    {
+        // 같은 값을 제자리에 붙여넣고 선택만 바뀌었다면 다시 실행 분기를 보존한다.
+        if (!IsRestoring && _edit is { } edit)
+            edit.Sides.Add(new ExternalEdit(undo, redo, SelectionOnly: true));
     }
 
     private void Mutate(MotionChangeKind kind, Action change) => Batch(kind, change);
@@ -145,7 +154,7 @@ public sealed partial class MotionEditor
         if (_edit is not null || IsRestoring)
             throw new InvalidOperationException("편집 중에 다른 조작을 시작할 수 없습니다.");
 
-        _edit = new Edit(kind, MotionDocumentJson.Snapshot(Document), gesture);
+        _edit = new Edit(kind, Capture(), gesture);
     }
 
     public void BeginGesture(MotionChangeKind kind) => Begin(kind, gesture: true);
@@ -176,7 +185,7 @@ public sealed partial class MotionEditor
         IsRestoring = true;
         try
         {
-            Document = MotionDocumentJson.Restore(edit.Before);
+            Restore(edit.Before);
             _committed = null;
             for (int i = edit.Sides.Count - 1; i >= 0; i--) edit.Sides[i].Undo();
             Notify(MotionChangeKind.Structure);
@@ -187,11 +196,11 @@ public sealed partial class MotionEditor
     private void Commit()
     {
         Edit edit = _edit!;
-        byte[] after;
+        Snapshot after;
         try
         {
             StepAlwaysSteppedChannels();
-            after = MotionDocumentJson.Snapshot(Document);
+            after = Capture();
         }
         catch
         {
@@ -200,22 +209,25 @@ public sealed partial class MotionEditor
         }
 
         _edit = null;
-        bool changed = !after.AsSpan().SequenceEqual(edit.Before);
-        _committed = after;
-        if (changed || edit.Sides.Count > 0)
-            Push(new HistoryEntry(changed ? edit.Before : null, StateId, edit.Sides));
+        bool changed = !after.Bytes.AsSpan().SequenceEqual(edit.Before.Bytes);
+        // 내용이 같은 사본으로 교체한 경우에도 이전 이력에서 참조하는 자산 번호를 유지한다.
+        if (!changed && !after.Tokens.AsSpan().SequenceEqual(edit.Before.Tokens))
+            BindTokens(Document, edit.Before.Tokens);
+        _committed = changed ? after : edit.Before;
+        if (changed || edit.Sides.Exists(s => !s.SelectionOnly))
+            RecordCommit(changed ? edit.Before : null, edit.Sides);
+        if (changed || edit.Previewed) Notify(edit.Kind);
+    }
 
-        if (changed)
+    private void RecordCommit(HistoryChange? inverse, IReadOnlyList<ExternalEdit> sides)
+    {
+        long previous = StateId;
+        if (inverse is not null)
         {
             StateId = ++_nextState;
             Revision++;
         }
-        if (changed || edit.Previewed) Notify(edit.Kind);
-    }
-
-    private void Push(HistoryEntry entry)
-    {
-        _undo.Add(entry);
+        _undo.Add(new HistoryEntry(inverse, StateId, previous, sides));
         if (_undo.Count > MaxHistory) _undo.RemoveAt(0);
         _redo.Clear();
     }

@@ -77,6 +77,10 @@ public sealed class KeySelection : IReadOnlyCollection<KeyRef>
         Raise();
     }
 
+    /// <summary>붙여넣기와 변환 결과를 편집이 확정되기 전에 선택한다.</summary>
+    public void EditAndSelect(IGraphEditor editor, string name, Func<MotionAsset?> currentMotion, Func<List<KeyRef>> edit)
+        => EditWithSelection(editor, name, currentMotion, () => Set(edit()));
+
     /// <summary>키 편집과 결과 선택을 함께 확정한다. 인덱스는 그때의 문서 스냅샷에서만 유효하다.</summary>
     public void EditWithSelection(IGraphEditor editor, string name, Func<MotionAsset?> currentMotion, Action edit)
     {
@@ -106,7 +110,7 @@ public sealed class KeySelection : IReadOnlyCollection<KeyRef>
             Set(keys.Where(k => k.Resolve(motion) is not null));
         }
 
-        history.RecordExternal(() => Restore(before), () => Restore(after));
+        history.RecordSelection(() => Restore(before), () => Restore(after));
     }
 
     /// <summary>편집으로 인덱스가 바뀐 키를 새 시각으로 한 번에 다시 선택한다.</summary>

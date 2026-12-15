@@ -281,8 +281,8 @@ public partial class MainWindow
         if (clipboard.Count == 0) return;
         float at = (float)time;
         Func<float, float>? snap = _settings.SnapEnabled ? t => (float)TimeSnap.Snap(t, _settings.SnapStep) : null;
-        List<KeyRef> pasted = _session.Editor.PasteKeys(name, clipboard, snap?.Invoke(at) ?? at, snap);
-        _selection.Set(pasted);
+        _selection.EditAndSelect(_session.Editor, name, () => _graph.Motion,
+            () => _session.Editor.PasteKeys(name, clipboard, snap?.Invoke(at) ?? at, snap));
     }
 
     /// <summary>마야 timeSliderClearKey — 현재 시각의 키를 모든 커브에서 지운다.</summary>

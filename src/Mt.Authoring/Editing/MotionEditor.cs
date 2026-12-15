@@ -1,7 +1,6 @@
 using Ked.Presentation.Core;
 using Mt.Authoring.Graph;
 using Mt.Authoring.Model;
-using Mt.Authoring.Serialization;
 
 namespace Mt.Authoring.Editing;
 
@@ -9,8 +8,8 @@ namespace Mt.Authoring.Editing;
 /// 문서를 바꾸는 유일한 통로.
 ///
 /// 화면들은 서로 이야기하지 않는다 — 전부 여기에 의도를 전달하고 <see cref="Changed"/>를 듣고 다시 그린다.
-/// 되돌리기는 문서 전체 스냅샷(<see cref="MotionDocumentJson"/>)이다: 되돌리기 한 번 = 조작 하나이고,
-/// 명령마다 역연산을 짓지 않으므로 새 명령이 생겨도 되돌리기가 빠질 수 없다.
+/// 독립된 길이·단일 축 변경은 전후 값을 기록하고, 묶음과 구조 변경은 문서 스냅샷을 쓴다.
+/// 두 형식 모두 같은 이력에서 사용자 조작 하나를 한 칸으로 다룬다.
 ///
 /// 명령은 모델을 고치되 **규칙을 강제하지 않는다** — 키를 길이 밖에 두거나 relative 첫 키를 0 아닌 값으로 두는 것은
 /// 편집 중 자연스러운 중간 상태다. 어긋남은 <c>MotionValidator</c>가 계속 알리고, 내보내기만 막는다.
@@ -422,7 +421,8 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     public void SetDuration(string name, float seconds)
     {
         MotionAsset motion = Require(name);
-        Mutate(MotionChangeKind.Metadata, () => motion.Duration = seconds);
+        if (_edit is not null) motion.Duration = seconds;
+        else ChangeDuration(motion, seconds);
     }
 
     public void SetEnd(string name, MotionEnd end)
@@ -522,7 +522,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
 
         ComponentCurve? curve = MotionKeyEdits.Normalize(keys);
 
-        Mutate(MotionChangeKind.Keys, () => channel.Set(axis, curve));
+        ChangeCurve(motion, channel, axis, curve);
     }
 
     /// <summary>
@@ -531,7 +531,16 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     /// </summary>
     public void SetKeysMany(string name, IEnumerable<(CurveRef Curve, IEnumerable<KeyAsset> Keys)> edits)
     {
-        if (MotionKeyEdits.SetKeysMany(Require(name), edits) is { } change)
+        ArgumentNullException.ThrowIfNull(edits);
+        var list = edits as IReadOnlyList<(CurveRef Curve, IEnumerable<KeyAsset> Keys)> ?? edits.ToList();
+        if (list.Count == 1)
+        {
+            var (curve, keys) = list[0];
+            SetKeys(name, curve.Node, curve.Kind, curve.Axis, keys);
+            return;
+        }
+
+        if (MotionKeyEdits.SetKeysMany(Require(name), list) is { } change)
         {
             Mutate(MotionChangeKind.Keys, change);
         }
@@ -758,12 +767,11 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         ComponentCurve curve = RequireCurve(channel, axis, index);
         KeyAsset copy = MotionKeyEdits.Clone(value);
 
-        Mutate(MotionChangeKind.Keys, () =>
-        {
-            curve.Keys[index] = copy;
-            curve.Keys.Sort((a, b) => a.T.CompareTo(b.T));
-            TangentMath.Recompute(curve.Keys);
-        });
+        var changed = new ComponentCurve { Keys = curve.Keys.Select(MotionKeyEdits.Clone).ToList() };
+        changed.Keys[index] = copy;
+        changed.Keys.Sort((a, b) => a.T.CompareTo(b.T));
+        TangentMath.Recompute(changed.Keys);
+        ChangeCurve(motion, channel, axis, changed);
     }
 
     // ── 가져오기 ──────────────────────────────────────────────────────
@@ -863,26 +871,21 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     /// </summary>
     private void StepAlwaysSteppedChannels()
     {
-        foreach (MotionAsset motion in Document.AllMotions)
+        foreach (var motion in Document.AllMotions)
+        foreach (var channel in motion.Channels)
         {
-            foreach (ChannelAsset channel in motion.Channels.Where(c => ChannelKinds.IsAlwaysStepped(c.Kind)))
-            {
-                foreach (Axis axis in new[] { Axis.X, Axis.Y, Axis.Z })
-                {
-                    if (channel.Get(axis) is not { } curve || curve.Keys.All(k => k.Tangent == TangentMode.Step))
-                    {
-                        continue;
-                    }
-
-                    foreach (KeyAsset key in curve.Keys)
-                    {
-                        key.Tangent = TangentMode.Step;
-                    }
-
-                    TangentMath.Recompute(curve.Keys);
-                }
-            }
+            if (!ChannelKinds.IsAlwaysStepped(channel.Kind)) continue;
+            if (channel.X is { } x) EnforceStepped(channel.Kind, x);
+            if (channel.Y is { } y) EnforceStepped(channel.Kind, y);
+            if (channel.Z is { } z) EnforceStepped(channel.Kind, z);
         }
+    }
+
+    private static void EnforceStepped(ChannelKind kind, ComponentCurve curve)
+    {
+        if (!ChannelKinds.IsAlwaysStepped(kind) || curve.Keys.All(k => k.Tangent == TangentMode.Step)) return;
+        foreach (var key in curve.Keys) key.Tangent = TangentMode.Step;
+        TangentMath.Recompute(curve.Keys);
     }
 
     private MotionAsset Require(string name)

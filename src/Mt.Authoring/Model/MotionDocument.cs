@@ -8,8 +8,8 @@ namespace Mt.Authoring.Model;
 /// 산출물(<c>motions/2</c>)에 들어가지 않는 제작 정보 — 탄젠트 모드·끊김·재생 기준(relative/absolute)·씬 —을
 /// 함께 든다. 내보내기는 그것을 벗기고 <see cref="MotionAsset"/>을 코어 <see cref="MotionClip"/>으로 바꾼다.
 ///
-/// 전부 가변 클래스다. 편집은 <see cref="Editing.MotionEditor"/>만 하고, 되돌리기는 문서 전체 스냅샷이다
-/// — 명령마다 역연산을 짓지 않는다.
+/// 전부 가변 클래스다. 편집은 <see cref="Editing.MotionEditor"/>를 거친다.
+/// 실행 취소는 편집 범위에 따라 변경한 값 또는 전체 문서의 스냅샷을 복원한다.
 /// </summary>
 public sealed class MotionDocument
 {

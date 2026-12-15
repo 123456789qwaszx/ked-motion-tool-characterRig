@@ -8,6 +8,36 @@ public sealed class RecoveryTests : IDisposable
     public void Dispose() => Directory.Delete(_dir, true);
 
     [Fact]
+    public void SavedStateSurvivesMixedUndoAndRedoAndRejectsANewBranch()
+    {
+        var session = new DocumentSession();
+        var editor = session.Editor;
+        editor.AddMotion("nod", "character", 1);
+        editor.SetDuration("nod", 2);
+        session.Save(Path.Combine(_dir, "saved.motion-authoring.json"));
+        editor.RenameMotion("nod", "wave");
+        editor.SetDuration("wave", 3);
+        editor.Undo();
+        Assert.True(session.IsDirty);
+        editor.Undo();
+        Assert.False(session.IsDirty);
+        editor.Undo();
+        Assert.True(session.IsDirty);
+        editor.Redo();
+        Assert.False(session.IsDirty);
+        editor.Redo();
+        editor.Redo();
+        Assert.True(session.IsDirty);
+        Assert.Equal(3f, editor.Document.Find("wave")!.Duration);
+        editor.Undo();
+        editor.Undo();
+        editor.Undo();
+        editor.SetDuration("nod", 4);
+        Assert.True(session.IsDirty);
+        Assert.False(editor.CanRedo);
+    }
+
+    [Fact]
     public void TwoWritersKeepTheirOwnDraftsAndCannotOverwriteAnExternalSave()
     {
         string file = Path.Combine(_dir, "a.motion-authoring.json");

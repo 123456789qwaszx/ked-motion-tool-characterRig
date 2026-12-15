@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Mt.App.Views;
 using Mt.Authoring.Graph;
 using Mt.Authoring.Settings;
@@ -17,6 +19,74 @@ public sealed partial class EditingUxTests
             [TestDocuments.Key(0, 0), TestDocuments.Key(.1f, -30), TestDocuments.Key(.2f, 40), TestDocuments.Key(.5f, 0)]);
         Dispatcher.UIThread.RunJobs();
     }
+
+    [Theory]
+    [InlineData("graph")]
+    [InlineData("dope")]
+    [InlineData("slider")]
+    [InlineData("shortcut")]
+    public void PasteUndoRestoresTheSourceSelectionBeforeDelete(string input) => InEditor(w =>
+    {
+        w.ChooseWorkspace(WorkspaceKind.Graph);
+        PrepareCrossing(w);
+        var graph = w.Graph;
+        var original = BodyKeys(w);
+        var source = new KeyRef(Body, 1);
+        graph.Selection.Set([source]);
+        graph.CopySelection();
+        w.Viewport.ScrubTo(5d / 30);
+        switch (input)
+        {
+            case "graph": graph.Paste(); break;
+            case "dope": w.Dope.Paste(); break;
+            case "slider": Assert.True(w.TimeSlider.PasteAtCurrentTime()); break;
+            case "shortcut": w.PasteKeysAtCurrentTime(); break;
+        }
+        var pasted = BodyKeys(w);
+        Assert.Equal(5d / 30, pasted[2].T, 5);
+        Assert.Equal(new KeyRef(Body, 2), Assert.Single(graph.Selection));
+        graph.Focus();
+        w.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(original, BodyKeys(w));
+        Assert.Equal(source, Assert.Single(graph.Selection));
+        w.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.Control);
+        Assert.Equal(pasted, BodyKeys(w));
+        Assert.Equal(new KeyRef(Body, 2), Assert.Single(graph.Selection));
+        w.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        w.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
+        Assert.Equal(new[] { original[0], original[2], original[3] }, BodyKeys(w));
+    });
+
+    [Theory]
+    [InlineData("선택 키 등간격", 7.5)]
+    [InlineData("선택 키 시간 반전", 12)]
+    public void TransformUndoKeepsTheUnselectedNeighbor(string command, double frame) => InEditor(w =>
+    {
+        w.ChooseWorkspace(WorkspaceKind.Graph);
+        PrepareCrossing(w);
+        var original = BodyKeys(w);
+        var selection = w.Graph.Selection;
+        selection.Set([new KeyRef(Body, 0), new KeyRef(Body, 1), new KeyRef(Body, 3)]);
+        var menu = w.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == "모션 편집 ▾");
+        var scroll = Assert.IsType<ScrollViewer>(Assert.IsType<Flyout>(menu.Flyout).Content);
+        var button = Assert.IsType<StackPanel>(scroll.Content).Children.OfType<Button>()
+            .Single(b => b.Content?.ToString() == command);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        var transformed = BodyKeys(w);
+        Assert.Equal(frame / 30, transformed[2].T, 5);
+        Assert.Equal(new[] { 0, 2, 3 }, selection.Select(k => k.Index).Order());
+        w.Graph.Focus();
+        w.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(original, BodyKeys(w));
+        Assert.Equal(new[] { 0, 1, 3 }, selection.Select(k => k.Index).Order());
+        w.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.Control);
+        Assert.Equal(transformed, BodyKeys(w));
+        Assert.Equal(new[] { 0, 2, 3 }, selection.Select(k => k.Index).Order());
+        w.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        w.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
+        Assert.Equal(original[2], Assert.Single(BodyKeys(w)));
+    });
 
     [Theory]
     [InlineData("graph")]

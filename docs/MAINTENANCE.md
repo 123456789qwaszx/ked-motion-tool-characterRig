@@ -4,7 +4,7 @@
 
 [애니메이터 작업 흐름 검증](QA-ANIMATOR.md)에서 복구·삭제·키 선택 문제의 재현 절차와 Q01~Q04 수정 후 검증 결과를 확인한다.
 
-[R01 조사](HISTORY-AUDIT.md)에서 추가로 재현한 붙여넣기와 키 변환 후 선택 오류는 미수정 상태다. [R02~R03 설계](HISTORY-DESIGN.md)에 이전 순서와 검사 기준을 정리했다.
+[R01 조사](HISTORY-AUDIT.md)에서 재현한 붙여넣기와 키 변환 후 선택 오류는 R04에서 수정했다. [이력 설계와 R04 검증 결과](HISTORY-DESIGN.md)에서 이전 범위와 다음 단계의 검사 기준을 확인한다.
 
 ## 1. 빌드 · 테스트 · CI
 
@@ -19,6 +19,10 @@ dotnet test KedMotionTool.sln -c Release --no-build
 [일반 CI](../.github/workflows/test.yml)는 `dev`와 `main`의 푸시 및 PR에서 Ubuntu로 검증한다. [릴리스 작업](../.github/workflows/release.yml)은 `v*` 태그에서 Linux 테스트 후 Windows용 실행 파일을 게시하고 ZIP과 `release.json`을 만든다. Windows에서 앱을 직접 실행하는 검증은 [수동 점검](HANDOFF.md#6-검증-범위)으로 남는다.
 
 ### 검증 기준
+
+2026-12-16 · R04 · Linux x64 · .NET SDK 10.0.405 · Release. 경고와 오류 없이 빌드했다. Core 613건, Authoring 393건, App 266건이 통과했다. 총 1,273건 중 1,272건 통과, 기존 창 전달 1건 실패, 건너뜀 0건이다. 아래의 소켓 제한이 계속된다. Skia를 활성화해서 다시 실행한 선택·교차·충돌·복구 및 전송 검사 15건은 모두 통과했다. 전체 수에 중복해서 더하지 않았다.
+
+### 이전 검증 기록
 
 2026-12-16 · [M07 코드 0ca1e5a](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/0ca1e5a6e7fa31ef95bbb9c534a77921eb3ced09) · Linux x64 · .NET SDK 10.0.405 · Release. M08에서 문서만 변경했다. 테스트 수는 이 커밋의 기록이다. 새로 검증할 때는 세 프로젝트의 결과와 종료 코드를 함께 확인한다.
 
@@ -42,7 +46,7 @@ dotnet test KedMotionTool.sln -c Release --no-build -m:1
 
 ```sh
 # 묶음 편집 실패, 제스처 취소, 이력 복원, 키 검색과 재선택
-dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~HistoryStabilityTests|FullyQualifiedName~KeyLookupTests'
+dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~MixedHistoryTests|FullyQualifiedName~HistoryStabilityTests|FullyQualifiedName~KeyLookupTests'
 
 # 게임 파일 반영, 파일 교체, 무대 등가와 릴리스 정보
 dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~GameDeliveryTests|FullyQualifiedName~AtomicFileTests|FullyQualifiedName~StageParityTests|FullyQualifiedName~ReleaseManifestTests'
