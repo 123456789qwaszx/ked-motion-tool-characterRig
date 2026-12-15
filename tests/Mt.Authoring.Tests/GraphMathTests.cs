@@ -258,6 +258,31 @@ public class TangentMathTests
 
 public class CurveSamplerTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SamplingMatchesRuntimeAcrossStepsOverlapsAndDraggedKeys(bool crossing)
+    {
+        var keys = Enumerable.Range(0, 130).Select(i => new KeyAsset
+        {
+            T = (i / 2) / 30f, V = MathF.Sin(i), InTangent = i / 3f, OutTangent = -i / 4f,
+            Tangent = i % 7 == 0 ? TangentMode.Step : TangentMode.Free
+        }).ToList();
+        if (crossing) (keys[20], keys[71]) = (keys[71], keys[20]);
+
+        var core = TangentMath.ToCurveKeys(keys);
+        var times = new SortedSet<double>();
+        for (int i = 0; i <= 512; i++) times.Add(-.25 + 3d * i / 512);
+        for (int i = 0; i < keys.Count; i++)
+        {
+            times.Add(keys[i].T);
+            if (keys[i].Tangent == TangentMode.Step && i + 1 < keys.Count && keys[i + 1].T - 1e-4 > keys[i].T)
+                times.Add(keys[i + 1].T - 1e-4);
+        }
+        var expected = times.Select(t => new GraphPoint(t, CurveFunctions.Evaluate(core, (float)t)));
+        Assert.Equal(expected, CurveSampler.Sample(keys, -.25, 2.75, 512));
+    }
+
     [Fact]
     public void 샘플은_키_시각을_반드시_포함하고_범위_밖은_평평하다()
     {

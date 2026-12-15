@@ -32,7 +32,18 @@ public sealed class CurveSlot
 
     public Color Color { get; }
 
-    public bool Visible { get; set; } = true;
+    internal Action? VisibilityChanged { get; init; }
+
+    public bool Visible
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            VisibilityChanged?.Invoke();
+        }
+    } = true;
 }
 
 /// <summary>
@@ -366,6 +377,7 @@ public sealed class GraphEditorView : Control
     // 칸의 눈금은 놓인 키에서 온다 — 끄는 동안(미리보기)은 바뀌지 않고, 놓으면 다시 맞는다. 세로 이동 · 확대는 칸에 먹지 않는다.
 
     private bool _stacked;
+    private (GraphCamera Camera, Rect Plot, IReadOnlyList<Lane> Lanes)? _layout;
 
     /// <summary>곡선을 종류별 칸에 나눠 그린다(칸마다 제 세로 눈금).</summary>
     public bool Stacked
@@ -391,11 +403,24 @@ public sealed class GraphEditorView : Control
     /// <summary>지금의 칸들(위에서 아래로). 나누지 않았거나 키를 가진 보이는 곡선이 없으면 비어 있다.</summary>
     public IReadOnlyList<Lane> Lanes()
     {
-        if (!_stacked || Motion is not { } motion)
+        if (!_stacked)
         {
             return Array.Empty<Lane>();
         }
 
+        // 수천 개의 점이 같은 눈금을 쓴다. 키나 표시 대상이 바뀌면 비우고, 팬·줌·크기 변경은 좌표계로 판별한다.
+        Rect plot = Plot;
+        if (_layout is { } layout && layout.Camera == _camera && layout.Plot == plot)
+            return layout.Lanes;
+
+        if (Motion is not { } motion) return Array.Empty<Lane>();
+        var lanes = BuildLanes(motion, plot);
+        _layout = (_camera, plot, lanes);
+        return lanes;
+    }
+
+    private IReadOnlyList<Lane> BuildLanes(MotionAsset motion, Rect plot)
+    {
         var ranges = new List<(ChannelKind Kind, double Min, double Max)>();
 
         foreach (CurveSlot slot in _curves)
@@ -425,7 +450,6 @@ public sealed class GraphEditorView : Control
         }
 
         ranges.Sort((a, b) => a.Kind.CompareTo(b.Kind));
-        Rect plot = Plot;
         double height = plot.Height / ranges.Count;
         var lanes = new List<Lane>(ranges.Count);
 
@@ -447,8 +471,10 @@ public sealed class GraphEditorView : Control
     /// <summary>그 곡선이 그려지는 틀 — 카메라와 자리. 칸으로 나눴으면 그 종류의 칸, 아니면 플롯 전체.</summary>
     private (GraphCamera Camera, Rect Plot) FrameOf(CurveRef curve)
     {
-        foreach (Lane lane in Lanes())
+        var lanes = Lanes();
+        for (int i = 0; i < lanes.Count; i++)
         {
+            Lane lane = lanes[i];
             if (lane.Kind == curve.Kind)
             {
                 return (lane.Camera, lane.Band);
@@ -736,6 +762,7 @@ public sealed class GraphEditorView : Control
     /// <summary>모션의 성분마다 슬롯 하나. 있던 슬롯의 보이기 상태는 지킨다.</summary>
     private void ReloadCurves()
     {
+        _layout = null;
         var visible = new Dictionary<CurveRef, bool>();
 
         foreach (CurveSlot slot in _curves)
@@ -764,7 +791,7 @@ public sealed class GraphEditorView : Control
                 }
 
                 var curve = new CurveRef(channel.Node, channel.Kind, axis);
-                var slot = new CurveSlot(curve, ColorFor(axis, c));
+                var slot = new CurveSlot(curve, ColorFor(axis, c)) { VisibilityChanged = () => _layout = null };
 
                 if (visible.TryGetValue(curve, out bool wasVisible))
                 {
@@ -1152,6 +1179,7 @@ public sealed class GraphEditorView : Control
             GraphPoint left = ToGraph(new Point(plot.X, plot.Y));
             GraphPoint right = ToGraph(new Point(plot.Right, plot.Y));
             int samples = Math.Max(16, (int)(plot.Width / 2));
+            double margin = 6 / _camera.PixelsPerSecond;
 
             foreach ((CurveRef curveRef, List<KeyAsset> buffered) in _buffer)
             {
@@ -1209,8 +1237,10 @@ public sealed class GraphEditorView : Control
                 for (int i = 0; i < keys.Count; i++)
                 {
                     var keyRef = new KeyRef(slot.Curve, i);
-                    Point center = ScreenOf(slot.Curve, keys[i].T, keys[i].V);
                     bool selected = _selection.Contains(keyRef);
+                    // 화면 밖 선택 키의 핸들은 플롯 안까지 들어올 수 있다.
+                    if (!selected && (keys[i].T < left.T - margin || keys[i].T > right.T + margin)) continue;
+                    Point center = ScreenOf(slot.Curve, keys[i].T, keys[i].V);
 
                     if (selected)
                     {

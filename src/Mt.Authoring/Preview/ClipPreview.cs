@@ -58,13 +58,13 @@ public static class ClipPreview
     /// </summary>
     /// <param name="isMuted">끈 트랙(배역 끄기) — 그 블록은 없는 것처럼 건너뛴다. 보기 상태라 문서에는 없다. null이면 없음.</param>
     /// <param name="except">이 블록은 얹지 않는다 — 클립 안에서 그 블록의 모션을 고칠 때 "이 블록이 얹히기 전의 상태"(키 값의 시작값)를 낸다.</param>
-    public static RectNodeTree Pose(RectNodeTree template, MotionDocument document, ClipAsset clip, double seconds, Func<ClipTrack, bool>? isMuted = null, ClipBlock? except = null, int exceptFromCycle = 0)
+    public static RectNodeTree Pose(RectNodeTree template, MotionDocument document, ClipAsset clip, double seconds, Func<ClipTrack, bool>? isMuted = null, ClipBlock? except = null, int exceptFromCycle = 0, MotionPreviewCache? cache = null)
     {
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(clip);
 
-        RectNodeTree tree = template;
+        RectNodeTree tree = template.Clone();
 
         foreach (PlacedBlock placed in Ordered(clip))
         {
@@ -100,11 +100,10 @@ public static class ClipPreview
                     break;
                 }
 
-                tree = MotionPreview.Pose(tree, motion, seconds - start, block.Mode, null, target.Prefix);
+                MotionPreview.ApplyTo(tree, motion, seconds - start, new MotionPlay(block.Mode), null, target.Prefix, cache);
             }
         }
 
-        // 얹은 블록이 없으면 호출자의 트리를 그대로 돌려주지 않는다 — 받은 쪽이 고쳐도 template이 안 변하게.
-        return ReferenceEquals(tree, template) ? template.Clone() : tree;
+        return tree;
     }
 }

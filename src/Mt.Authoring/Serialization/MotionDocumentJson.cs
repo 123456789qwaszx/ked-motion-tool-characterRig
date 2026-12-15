@@ -32,6 +32,15 @@ public static class MotionDocumentJson
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
+    // 파일은 들여쓰기와 줄바꿈을 유지한다. 메모리의 이력은 같은 모델을 공백 없는 UTF-8로만 보관한다.
+    private static readonly JsonSerializerOptions SnapshotOptions = new(Options) { WriteIndented = false };
+
+    internal static byte[] Snapshot(MotionDocument document)
+        => JsonSerializer.SerializeToUtf8Bytes(document, SnapshotOptions);
+
+    internal static MotionDocument Restore(ReadOnlySpan<byte> snapshot)
+        => NormalizeDocument(JsonSerializer.Deserialize<MotionDocument>(snapshot, SnapshotOptions));
+
     public static string Write(MotionDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -98,8 +107,12 @@ public static class MotionDocumentJson
     {
         ArgumentNullException.ThrowIfNull(json);
 
-        MotionDocument document = JsonSerializer.Deserialize<MotionDocument>(json, Options)
-            ?? throw new JsonException("빈 문서다.");
+        return NormalizeDocument(JsonSerializer.Deserialize<MotionDocument>(json, Options));
+    }
+
+    private static MotionDocument NormalizeDocument(MotionDocument? document)
+    {
+        if (document is null) throw new JsonException("빈 문서다.");
 
         if (!string.Equals(document.Schema, AuthoringFormat.AuthoringSchema, StringComparison.Ordinal))
         {

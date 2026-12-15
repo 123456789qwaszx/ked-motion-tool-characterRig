@@ -30,54 +30,43 @@ public static class MotionPreview
         => Pose(template, motion, seconds, new MotionPlay(mode), isMuted, keyPrefix);
 
     public static RectNodeTree Pose(RectNodeTree template, MotionAsset motion, double seconds, MotionPlay play,
-        Func<Graph.CurveRef, bool>? isMuted = null, string keyPrefix = "")
+        Func<Graph.CurveRef, bool>? isMuted = null, string keyPrefix = "", MotionPreviewCache? cache = null)
     {
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(motion);
-        keyPrefix ??= "";
-
         RectNodeTree tree = template.Clone();
-        MotionClip clip = MotionAssetCodec.ToClip(motion, skipEmojiOnly: true); // 불투명도 · 그림은 리그 트리에 얹을 자리가 없다(이모지의 미리보기는 따로다)
+        ApplyTo(tree, motion, seconds, play, isMuted, keyPrefix ?? "", cache);
+        return tree;
+    }
 
-        MotionChannel[] channels = clip.Channels ?? Array.Empty<MotionChannel>();
-
-        if (isMuted is not null)
-        {
-            for (int i = 0; i < channels.Length; i++)
-            {
-                MotionChannel ch = channels[i];
-
-                if (isMuted(new Graph.CurveRef(ch.Node, ChannelKinds.FromCore(ch.Kind), Axis.X)))
-                {
-                    ch.X = null;
-                }
-
-                if (isMuted(new Graph.CurveRef(ch.Node, ChannelKinds.FromCore(ch.Kind), Axis.Y)))
-                {
-                    ch.Y = null;
-                }
-
-                if (isMuted(new Graph.CurveRef(ch.Node, ChannelKinds.FromCore(ch.Kind), Axis.Z)))
-                {
-                    ch.Z = null;
-                }
-
-                channels[i] = ch;
-            }
-        }
+    // 호출자가 소유한 트리에만 쓴다. 클립을 겹칠 때도 시작 트리 복제는 한 번이면 된다.
+    internal static void ApplyTo(RectNodeTree tree, MotionAsset motion, double seconds, MotionPlay play,
+        Func<Graph.CurveRef, bool>? isMuted, string keyPrefix, MotionPreviewCache? cache)
+    {
         // 길이 자리(= 마지막 프레임)는 아직 클립 안이다 — 마지막 키의 포즈가 보인다. restore는 길이를 **지난** 뒤에야 시작 상태로 돌아간다.
         // (전에는 길이 자리부터 되돌려서, 끝 프레임의 채널 박스가 키 값 대신 시작값을 보였다.)
         bool ended = seconds > play.DurationOf(motion.Duration) + 1e-6;
 
-        if (ended && clip.End == MotionEnd.Restore)
+        if (ended && motion.End == MotionEnd.Restore)
         {
-            return tree;
+            return;
         }
 
         float t = (float)Math.Max(0, seconds);
 
-        foreach (MotionChannel channel in channels)
+        MotionClip clip = cache?.Get(motion) ?? MotionAssetCodec.ToClip(motion, skipEmojiOnly: true);
+        foreach (MotionChannel source in clip.Channels)
         {
+            // 뮤트가 캐시의 원본 축을 지우지 않도록 구조체 복사본에만 적용한다.
+            MotionChannel channel = source;
+            if (isMuted is not null)
+            {
+                var kind = ChannelKinds.FromCore(channel.Kind);
+                if (isMuted(new(channel.Node, kind, Axis.X))) channel.X = null;
+                if (isMuted(new(channel.Node, kind, Axis.Y))) channel.Y = null;
+                if (isMuted(new(channel.Node, kind, Axis.Z))) channel.Z = null;
+            }
+
             // 덤프에 없는 노드는 건너뛴다 — 검증이 이미 소리를 낸다. 여기서 던지면 편집 중 화면이 죽는다.
             string key = keyPrefix + channel.Node;
 
@@ -96,8 +85,6 @@ public static class MotionPreview
             Vec3 value = ended ? MotionMath.EndValue(channel, play, start) : MotionMath.Compose(channel, play, start, t);
             tree.SetState(key, Apply(ChannelKinds.FromCore(channel.Kind), state, value));
         }
-
-        return tree;
     }
 
     /// <summary>채널 종류가 노드 상태의 어느 자리를 쓰는가 — 코어 <c>NodeTarget</c>과 같은 대응.</summary>

@@ -7,12 +7,12 @@ public sealed partial class MotionEditor
 {
     // 스냅샷이 없는 칸은 키 없는 포즈만 바꾼다. 문서의 저장 상태도 그대로다.
     private sealed record ExternalEdit(Action Undo, Action Redo);
-    private sealed record HistoryEntry(string? Snapshot, long State, IReadOnlyList<ExternalEdit> Sides);
+    private sealed record HistoryEntry(byte[]? Snapshot, long State, IReadOnlyList<ExternalEdit> Sides);
 
-    private sealed class Edit(MotionChangeKind kind, string before, bool gesture)
+    private sealed class Edit(MotionChangeKind kind, byte[] before, bool gesture)
     {
         public MotionChangeKind Kind { get; } = kind;
-        public string Before { get; } = before;
+        public byte[] Before { get; } = before;
         public bool Gesture { get; } = gesture;
         public bool Previewed { get; set; }
         public List<ExternalEdit> Sides { get; } = new();
@@ -22,10 +22,14 @@ public sealed partial class MotionEditor
     private readonly List<HistoryEntry> _redo = new();
     private Edit? _edit;
     private long _nextState;
+    // 현재 이력 위치의 확정본. Undo/Redo가 반대쪽 스택에 넣을 때 같은 문서를 다시 직렬화하지 않는다.
+    // 새 편집은 항상 실제 문서에서 시작한다. 파일을 읽으며 정규화한 내용도 그대로 보존한다.
+    private byte[]? _committed;
 
     /// <summary>저장 위치를 비교하는 문서 상태 번호. Revision과 달리 Undo/Redo로 돌아오며 분기하면 새 번호를 받는다.</summary>
     public long StateId { get; private set; }
     public bool IsRestoring { get; private set; }
+    internal bool IsEditing => _edit is not null;
     public bool InGesture => _edit is { Gesture: true };
     public bool HasGestureChanges => _edit is { Gesture: true, Previewed: true };
 
@@ -40,11 +44,11 @@ public sealed partial class MotionEditor
 
         HistoryEntry entry = source[^1];
         MotionDocument previous = Document;
-        string? inverse = entry.Snapshot is null ? null : MotionDocumentJson.Write(previous);
+        byte[]? inverse = entry.Snapshot is null ? null : _committed ?? MotionDocumentJson.Snapshot(previous);
         IsRestoring = true;
         try
         {
-            if (entry.Snapshot is not null) Document = MotionDocumentJson.Read(entry.Snapshot);
+            if (entry.Snapshot is not null) Document = MotionDocumentJson.Restore(entry.Snapshot);
 
             // 문서와 포즈가 모두 복원된 뒤에만 이력의 위치를 바꾼다.
             int applied = 0;
@@ -72,6 +76,7 @@ public sealed partial class MotionEditor
             destination.Add(entry with { Snapshot = inverse, State = StateId });
             if (entry.Snapshot is not null)
             {
+                _committed = entry.Snapshot;
                 StateId = entry.State;
                 Revision++;
                 Notify(MotionChangeKind.Structure);
@@ -93,6 +98,7 @@ public sealed partial class MotionEditor
         CancelGesture();
         document.EnsureDefaultScene();
         Document = document;
+        _committed = null;
         _undo.Clear();
         _redo.Clear();
         StateId = ++_nextState;
@@ -139,7 +145,7 @@ public sealed partial class MotionEditor
         if (_edit is not null || IsRestoring)
             throw new InvalidOperationException("편집 중에 다른 조작을 시작할 수 없습니다.");
 
-        _edit = new Edit(kind, MotionDocumentJson.Write(Document), gesture);
+        _edit = new Edit(kind, MotionDocumentJson.Snapshot(Document), gesture);
     }
 
     public void BeginGesture(MotionChangeKind kind) => Begin(kind, gesture: true);
@@ -170,7 +176,8 @@ public sealed partial class MotionEditor
         IsRestoring = true;
         try
         {
-            Document = MotionDocumentJson.Read(edit.Before);
+            Document = MotionDocumentJson.Restore(edit.Before);
+            _committed = null;
             for (int i = edit.Sides.Count - 1; i >= 0; i--) edit.Sides[i].Undo();
             Notify(MotionChangeKind.Structure);
         }
@@ -180,11 +187,11 @@ public sealed partial class MotionEditor
     private void Commit()
     {
         Edit edit = _edit!;
-        bool changed;
+        byte[] after;
         try
         {
             StepAlwaysSteppedChannels();
-            changed = MotionDocumentJson.Write(Document) != edit.Before;
+            after = MotionDocumentJson.Snapshot(Document);
         }
         catch
         {
@@ -193,6 +200,8 @@ public sealed partial class MotionEditor
         }
 
         _edit = null;
+        bool changed = !after.AsSpan().SequenceEqual(edit.Before);
+        _committed = after;
         if (changed || edit.Sides.Count > 0)
             Push(new HistoryEntry(changed ? edit.Before : null, StateId, edit.Sides));
 

@@ -56,6 +56,7 @@ public sealed partial class ViewportView : Control
     private readonly Stopwatch _stopwatch = new();
 
     private MotionEditor? _editor;
+    private MotionPreviewCache? _previewCache;
     private string? _motionName;
     private string? _clipName;
     private string? _lastClipName; // 모션을 열었다 돌아와도 같은 클립이면 끈 배역이 남는다
@@ -436,7 +437,7 @@ public sealed partial class ViewportView : Control
     {
         if (_editor is not null && _template is not null && ShownClip is { } clip && ContextEntry is { } entry)
         {
-            RectNodeTree start = ClipPreview.Pose(_template, _editor.Document, clip, _clock.Time, IsClipTrackMuted, entry.Block, ContextCycle);
+            RectNodeTree start = ClipPreview.Pose(_template, _editor.Document, clip, _clock.Time, IsClipTrackMuted, entry.Block, ContextCycle, _previewCache);
             return start.GetState(key);
         }
 
@@ -934,6 +935,7 @@ public sealed partial class ViewportView : Control
         }
 
         _editor = editor;
+        _previewCache = editor is null ? null : new MotionPreviewCache(editor);
         _motionName = motionName;
         _clipName = null;
 
@@ -1219,14 +1221,14 @@ public sealed partial class ViewportView : Control
 
         if (_editor is not null && ShownClip is { } clip)
         {
-            return ClipPreview.Pose(_template, _editor.Document, clip, seconds, IsClipTrackMuted);
+            return ClipPreview.Pose(_template, _editor.Document, clip, seconds, IsClipTrackMuted, cache: _previewCache);
         }
 
         if (ComparisonPlay is { } play && motion != null && SelectedObject is { } actor)
-            return MotionPreview.Pose(_template, motion, seconds, play, keyPrefix: actor.Prefix);
+            return MotionPreview.Pose(_template, motion, seconds, play, keyPrefix: actor.Prefix, cache: _previewCache);
 
         return motion is not null && SelectedObject is { } o && CanWear(o)
-            ? ScenePreview.Pose(_template, o, motion, seconds, _flags.IsMuted)
+            ? MotionPreview.Pose(_template, motion, seconds, new MotionPlay(motion.PreviewMode), _flags.IsMuted, o.Prefix, _previewCache)
             : _template.Clone();
     }
 

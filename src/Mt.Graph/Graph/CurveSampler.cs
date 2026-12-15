@@ -36,16 +36,10 @@ public static class CurveSampler
     {
         ArgumentNullException.ThrowIfNull(keys);
 
-        var points = new List<GraphPoint>();
-
         if (keys.Count == 0 || count < 1 || t1 <= t0)
-        {
-            return points;
-        }
+            return new List<GraphPoint>();
 
-        CurveKey[] core = TangentMath.ToCurveKeys(keys);
-        var times = new SortedSet<double>();
-
+        var times = new List<double>(count + 1 + keys.Count);
         for (int i = 0; i <= count; i++)
         {
             times.Add(t0 + (t1 - t0) * i / count);
@@ -72,9 +66,31 @@ public static class CurveSampler
             }
         }
 
+        // 드래그 중 키의 순서가 뒤집힐 수도 있다. 시각만 정렬하고 원본 키와 인덱스는 건드리지 않는다.
+        times.Sort();
+        var points = new List<GraphPoint>(times.Count);
+        var segment = new CurveKey[2];
+        int left = -1;
         foreach (double t in times)
         {
-            points.Add(new GraphPoint(t, CurveFunctions.Evaluate(core, (float)t)));
+            if (points.Count > 0 && points[^1].T == t) continue;
+            float time = (float)t;
+            float value;
+            if (time <= keys[0].T || keys.Count == 1) value = keys[0].V;
+            else if (time >= keys[^1].T) value = keys[^1].V;
+            else
+            {
+                // 샘플 시각은 오름차순이다. 구간을 한 번씩만 넘기고 보간은 런타임과 같은 함수를 쓴다.
+                if (left < 0 || time >= segment[1].Time)
+                {
+                    left++;
+                    while (left < keys.Count - 2 && time >= keys[left + 1].T) left++;
+                    segment[0] = keys[left].ToCurveKey();
+                    segment[1] = keys[left + 1].ToCurveKey();
+                }
+                value = CurveFunctions.Evaluate(segment, time);
+            }
+            points.Add(new GraphPoint(t, value));
         }
 
         return points;
