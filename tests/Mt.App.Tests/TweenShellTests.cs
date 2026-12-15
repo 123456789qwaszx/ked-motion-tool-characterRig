@@ -33,6 +33,7 @@ public class TweenShellTests
 
             // 끈다 — 문서가 따라오지만(뷰포트 · 그래프에 보인다) 기록은 아직 없다.
             long before = editor.Revision;
+            var io = editor.SnapshotIo;
             window.DragTweenFromForm(20);
             window.DragTweenFromForm(80);
             Assert.Equal(before, editor.Revision);
@@ -54,6 +55,7 @@ public class TweenShellTests
             Assert.Equal((a.V + b.V) / 2, scaleX.Resolve(editor.Document.FindEmoji("star")!.Timeline)!.Keys.Single(k => EmojiAsset.FrameOf(k.T) == between).V, 3);
             Assert.Equal(wholeBefore, string.Join(",", editor.Document.FindEmoji("star")!.Timeline.Channels.Where(c => c.Node == frame.OffsetNode).SelectMany(c => c.X?.Keys ?? new List<KeyAsset>()).Select(k => k.T)));
             Assert.Equal(50, window.TweenSliderState.Value);
+            Assert.Equal(io, editor.SnapshotIo);
 
             // 오버슈트 — 범위가 넓어진다.
             Assert.Equal((0d, 100d), (window.TweenSliderState.Min, window.TweenSliderState.Max));

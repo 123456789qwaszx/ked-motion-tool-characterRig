@@ -4,7 +4,7 @@
 
 [애니메이터 작업 흐름 검증](QA-ANIMATOR.md)에서 복구·삭제·키 선택 문제의 재현 절차와 Q01~Q04 수정 후 검증 결과를 확인한다.
 
-[R01 조사](HISTORY-AUDIT.md)에서 재현한 붙여넣기와 키 변환 후 선택 오류는 R04에서 수정했다. [이력 설계와 R04 검증 결과](HISTORY-DESIGN.md)에서 이전 범위와 다음 단계의 검사 기준을 확인한다.
+[R01 조사](HISTORY-AUDIT.md)에서 재현한 붙여넣기와 키 변환 후 선택 오류는 R04에서 수정했다. [이력 설계와 R04~R05 검증 결과](HISTORY-DESIGN.md)에서 이전 범위와 다음 단계의 검사 기준을 확인한다.
 
 ## 1. 빌드 · 테스트 · CI
 
@@ -19,6 +19,10 @@ dotnet test KedMotionTool.sln -c Release --no-build
 [일반 CI](../.github/workflows/test.yml)는 `dev`와 `main`의 푸시 및 PR에서 Ubuntu로 검증한다. [릴리스 작업](../.github/workflows/release.yml)은 `v*` 태그에서 Linux 테스트 후 Windows용 실행 파일을 게시하고 ZIP과 `release.json`을 만든다. Windows에서 앱을 직접 실행하는 검증은 [수동 점검](HANDOFF.md#6-검증-범위)으로 남는다.
 
 ### 검증 기준
+
+2026-12-16 · R05 · Linux x64 · .NET SDK 10.0.405 · Release. 경고·오류 없이 빌드했다. Core 613건, Authoring 418건, App 266건이 통과했다. 총 1,298건 중 1,297건 통과, 건너뜀 0건이다. 이 환경의 Unix 소켓 생성이 거부되어 기존 창 전달 검사 1건은 계속 실패했다. Skia를 켜고 별도 실행한 선택·충돌·트윈·핸들·포즈·복구와 전송 검사 26건은 모두 통과했다. [편집 비용과 실제 입력 비교](PERFORMANCE.md)에 측정 조건과 결과를 정리했다.
+
+### R04 검증 기록
 
 2026-12-16 · R04 · Linux x64 · .NET SDK 10.0.405 · Release. 경고와 오류 없이 빌드했다. Core 613건, Authoring 393건, App 266건이 통과했다. 총 1,273건 중 1,272건 통과, 기존 창 전달 1건 실패, 건너뜀 0건이다. 아래의 소켓 제한이 계속된다. Skia를 활성화해서 다시 실행한 선택·교차·충돌·복구 및 전송 검사 15건은 모두 통과했다. 전체 수에 중복해서 더하지 않았다.
 
@@ -46,7 +50,7 @@ dotnet test KedMotionTool.sln -c Release --no-build -m:1
 
 ```sh
 # 묶음 편집 실패, 제스처 취소, 이력 복원, 키 검색과 재선택
-dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~MixedHistoryTests|FullyQualifiedName~HistoryStabilityTests|FullyQualifiedName~KeyLookupTests'
+dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~KeyHistoryTests|FullyQualifiedName~MixedHistoryTests|FullyQualifiedName~HistoryStabilityTests|FullyQualifiedName~KeyLookupTests'
 
 # 게임 파일 반영, 파일 교체, 무대 등가와 릴리스 정보
 dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~GameDeliveryTests|FullyQualifiedName~AtomicFileTests|FullyQualifiedName~StageParityTests|FullyQualifiedName~ReleaseManifestTests'
@@ -60,7 +64,7 @@ dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualif
 |---|---|
 | 모션·채널·키 모델, 씬 모델 | `Mt.Graph/Model/MotionAsset.cs`(모션 · 채널 · 키) · `Mt.Authoring/Model/MotionDocument.cs`(문서) · `SceneAsset.cs` · `StageNodes.cs`(무대 뼈대 이름 규약·패럴랙스 상수) |
 | 편집 명령 | `Editing/MotionEditor.cs`와 `MotionEditor.Clips.cs` · `MotionEditor.Emojis.cs` · `MotionEditor.Schema.cs` |
-| 이력·제스처·키 없는 포즈 | [MotionEditor.History.cs](../src/Mt.Authoring/Editing/MotionEditor.History.cs) · [ViewportView.Pending.cs](../src/Mt.App/Views/ViewportView.Pending.cs) |
+| 이력·제스처·키 없는 포즈 | [MotionEditor.KeyEdit.cs](../src/Mt.Authoring/Editing/MotionEditor.KeyEdit.cs) · [MotionEditor.History.cs](../src/Mt.Authoring/Editing/MotionEditor.History.cs) · [ViewportView.Pending.cs](../src/Mt.App/Views/ViewportView.Pending.cs) |
 | 키 시각 조회·재선택 | [MotionEditor.KeyTimes.cs](../src/Mt.Authoring/Editing/MotionEditor.KeyTimes.cs)의 `TimesFor` · `Mt.Graph/Graph/KeyTimes.cs` · `KeyOps.IndexAt` · `KeySelection.SetByTime` |
 | 복제·좌우 반전·길이 변경 | `Editing/MotionEditor.Transforms.cs` · `Mt.Graph/Graph/MotionTransforms.cs` · `MainWindow.MotionTools.cs` |
 | 저작 원본 읽고 쓰기 | `Serialization/MotionDocumentJson.cs` (`motion-authoring/3`만 읽는다) |
@@ -106,7 +110,7 @@ dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualif
 `Mt.Graph.Avalonia`를 다른 도구로 옮길 때는 `GraphEditorView*.cs` 네 파일과 `PointerDrag.cs`, `EditorMarkers.cs`를 함께 가져간다.
 
 - 포인터를 누르면 `StartDrag`에서 캡처한다. 놓을 때 `PointerDrag.Finish`가 시작한 포인터인지 확인한 뒤 `CommitDrag`가 편집을 확정한다. Esc, 캡처 상실, 뷰 분리는 `ResetDrag`에서 미리보기를 버린다.
-- 키와 핸들을 여러 번 움직여도 확정은 이력 한 칸이다. `IGraphEditor.SetKeysMany` 또는 `Batch`로 묶는다. 라소와 박스는 놓는 순간에만 도프 시트와 공유하는 키 선택을 바꾼다.
+- 키와 핸들을 여러 번 움직여도 확정은 이력 한 칸이다. `IGraphEditor.SetKeysMany` 또는 `IGraphEditor.Batch`로 묶는다. 라소와 박스는 놓는 순간에만 도프 시트와 공유하는 키 선택을 바꾼다.
 - `GraphEditorViewTests.Pointer.cs`는 키 삽입, 핸들, 라소, 리전과 이력 복원을 검사한다. `InteractionStabilityTests`는 편집 중 문서·도구·잠금 상태 변경도 다룬다.
 
 ```sh
@@ -148,7 +152,7 @@ dotnet test tests/Mt.App.Tests -c Release --no-build --filter 'FullyQualifiedNam
 ## 3. 깨면 안 되는 불변식
 
 1. **저작본 변경은 `MotionEditor`를 거친다.** 그래프와 뷰포트의 드래그는 임시 결과를 표시하고 놓을 때 편집을 확정한다. 트윈 슬라이더처럼 문서에 중간값을 적용하는 조작은 제스처로 묶는다.
-2. **조작 하나를 이력 한 칸으로 묶는다.** 여러 명령은 `Batch`, 키 없는 포즈는 `RecordExternal`, 트윈 조작은 `BeginGesture`와 `EndGesture`를 사용한다. 취소할 때는 `CancelGesture`로 복원한다. [이력과 저장 상태](ARCHITECTURE.md#3-실행-취소와-문서-교체)를 참고한다.
+2. **조작 하나를 이력 한 칸으로 묶는다.** 키 명령은 `KeyBatch`, 일반 문서 변경이 섞이면 `Batch`, 키 없는 포즈는 `RecordExternal`, 트윈 조작은 `BeginKeyGesture`와 `EndGesture`를 사용한다. 취소할 때는 `CancelGesture`로 복원한다. [이력과 저장 상태](ARCHITECTURE.md#3-실행-취소와-문서-교체)를 참고한다.
 3. **Core 사본(`src/Ked.Presentation.Core`)은 고치지 않는다.** 소비자 쪽에서 적응한다. 필요한 것은 런타임(`ked-presentation-runtime`)에서 먼저 정한다. 동기화 절차는 `src/Ked.Presentation.Core/vendoring.md`.
 4. **산출물 등가.** `MotionsJson` 쓰기는 정규 직렬화(§5)이고 유니티 `MotionClipExporter`와 바이트까지 같아야 한다. `MotionsJsonTests.nod_bow를_편집기로_지어_내보내면_Unity_산출물과_바이트까지_같다`가 심판이다.
 5. **보이는 것 = 재생하는 것.** 뷰포트 포즈는 코어 `MotionMath.Compose`·`StageState` 폴드 함수로만 만든다. 화면용 근사 수식을 두지 않는다.

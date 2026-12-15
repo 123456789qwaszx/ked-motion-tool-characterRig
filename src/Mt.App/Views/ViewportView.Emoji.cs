@@ -875,7 +875,7 @@ public sealed partial class ViewportView
         }
 
         // 첫 키면 채널이 생긴다 — 목록을 다시 만들게 구조의 변화로 알린다.
-        _editor!.Batch(MotionChangeKind.Structure, () =>
+        _editor!.KeyBatch(() =>
         {
             foreach (EmojiManipItem item in manip.Items)
             {
@@ -894,7 +894,7 @@ public sealed partial class ViewportView
                     KeyEmoji(emoji, item.Rig, ChannelKind.Position, new[] { (Axis.X, item.NowX), (Axis.Y, item.NowY) });
                 }
             }
-        });
+        }, MotionChangeKind.Structure);
         PoseKeyed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -925,7 +925,7 @@ public sealed partial class ViewportView
             return;
         }
 
-        _editor.Batch(MotionChangeKind.Structure, () =>
+        _editor.KeyBatch(() =>
         {
             foreach (string rig in targets)
             {
@@ -946,7 +946,7 @@ public sealed partial class ViewportView
                     KeyEmoji(emoji, rig, ChannelKind.Scale, new[] { (Axis.X, pose.Scale.X), (Axis.Y, pose.Scale.Y) });
                 }
             }
-        });
+        }, MotionChangeKind.Structure);
         PoseKeyed?.Invoke(this, EventArgs.Empty);
     }
 

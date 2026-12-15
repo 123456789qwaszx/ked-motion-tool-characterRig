@@ -146,7 +146,7 @@ public sealed class LargeMotionTests
 
         if (Environment.GetEnvironmentVariable("MT_LARGE_MOTION") is not { } output) return;
         var curves = graph.Curves.Select(c => c.Curve.Resolve(viewport.Motion!)!.Keys).ToList();
-        var results = new List<string>();
+        var results = new List<string> { $"authoring {typeof(MotionEditor).Assembly.ManifestModule.ModuleVersionId}" };
         var longMotion = new MotionAsset();
         var longCurve = new ComponentCurve();
         for (int i = 0; i < 12000; i++) longCurve.Keys.Add(TestDocuments.Key(i / 30f, 0));
@@ -170,6 +170,12 @@ public sealed class LargeMotionTests
         }
         double seconds = 0;
         Measure("viewport-pose", 100, () => viewport.PoseAt(seconds = (seconds + .13) % 33));
+
+        // 그래프와 뷰포트를 연결한 상태에서 두 축을 묶어 편집한다. 렌더링은 별도 항목이다.
+        var selected = graph.Curves.Take(2).Select(c => new KeyRef(c.Curve, 500)).ToList();
+        Measure("graph-two-axis-edit", 1, () => ((IGraphEditor)editor).Batch(() =>
+            editor.SetKeyValues("large", selected, k => k.V + 1)));
+        Measure("graph-two-axis-undo-redo", 1, () => { editor.Undo(); editor.Redo(); });
 
         // 화면 알림 비용과 이력 자체의 비용을 분리한다.
         var history = Create();

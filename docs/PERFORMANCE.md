@@ -36,7 +36,7 @@ cat "$MT_LARGE_MOTION"
 
 - **그래프**　곡선의 표시 여부, 키, 카메라 또는 플롯 크기가 바뀌면 눈금을 다시 계산한다. 키의 원래 인덱스를 보존한다. 키가 겹치거나 드래그로 순서가 바뀐 구간에서도 코어의 보간 결과와 비교한다.
 - **뷰포트**　모션 변환 결과는 뷰포트가 보는 편집기에만 속한다. 편집 중에는 재사용을 건너뛴다. 뮤트는 채널 복사본에만 적용한다. 여러 클립 블록을 합성할 때 시작 트리를 한 번 복제하고 그 사본에만 쓴다.
-- **이력**　공백을 뺀 UTF-8 스냅샷을 내부에서만 사용한다. 저작 파일의 직렬화 형식은 유지한다. 이력은 여전히 문서 전체를 보관한다. 12,000키에서 한 칸당 약 1MB이므로 긴 편집 세션에서는 200칸에 도달하기 전후의 상주 메모리를 먼저 확인한다.
+- **이력**　공백을 뺀 UTF-8 스냅샷을 내부에서만 사용한다. 저작 파일의 직렬화 형식은 유지한다. R04~R05에서 단독 길이와 키 편집은 변경 범위만 기록하도록 이전했다. 일반 문서 묶음은 전체 스냅샷을 사용하므로 키만 바꿀 때는 `KeyBatch`를 쓴다.
 
 ## U12 · 잔상과 시간 눈금의 키 시각 계산
 
@@ -81,3 +81,27 @@ DOTNET_TieredCompilation=0 MT_RESELECT="$PWD/reselect.txt" dotnet test tests/Mt.
 | 모션에서 트윈 슬라이더 놓기 | 1 → 1 | 2 → 1 | 1 → 1 | 0 → 0 | 0 → 0 |
 
 편집기 교체 시 `DocumentSession`이 이전 구독을 해제한다. 키 편집 후 채널 박스와 트윈 안내는 그래프가 곡선을 다시 읽은 뒤 갱신한다. 실행 취소와 다시 실행은 문서 객체가 교체되므로 계층과 목록을 다시 구성한다. `EditingUxTests.Refresh.cs`에서 문서 교체, 클립 시각과 포즈, 트윈 안내 및 이력 복원을 검사한다.
+
+## R05 · 묶음 키 편집과 화면 입력
+
+2026-12-16 · Linux x64 · .NET SDK 10.0.405 · Release · Avalonia Headless + Skia. 같은 테스트 어셈블리를 [R04](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/131ce0d31e29609a12615cb2e2cb3f0b0dc54ce3)와 R05 앱·편집기에 연결했다. 로그의 `authoring` 모듈 ID로 실제 로드한 두 빌드가 다른지 확인했다. 별도 프로세스로 번갈아 세 번씩 실행하고 각 실행에서 얻은 통계량의 중앙값을 표시했다.
+
+| 동작 | R04 ms | R05 ms | R04 할당 B | R05 할당 B |
+|---|---:|---:|---:|---:|
+| 12,000키 중 두 축에서 한 키씩 값 변경 | 34.4772 | 0.8881 | 2,395,504 | 344,696 |
+| 위 변경의 취소와 재실행 한 쌍 | 87.8342 | 0.1591 | 1,510,336 | 176,560 |
+| nod 프리셋에서 선택한 키 한 프레임 이동, 중앙값 | 50.648 | 52.465 | — | — |
+| 같은 입력의 95백분위 | 91.084 | 84.784 | — | — |
+
+첫 두 항목은 [LargeMotionRoundTrip](../tests/Mt.App.Tests/LargeMotionTests.cs)에서 그래프와 뷰포트를 연결하고, 그래프 호스트 묶음으로 첫 두 축의 인덱스 500 값을 1씩 높였다. 두 번 예열한 다음 일곱 번 측정했다. 동기 화면 알림은 포함하고 렌더링 대기는 제외한다. 할당은 측정 스레드에서 작업 한 번에 발생한 관리 메모리다.
+
+뒤 두 항목은 [NudgeOnlyMovesSelectedKeysAndKeepsPlayhead](../tests/Mt.App.Tests/EditingUxTests.Animator.cs)에서 Shift+마침표와 Shift+쉼표를 번갈아 60회 입력하고 매번 UI 대기열 처리까지 측정했다. 매 입력 뒤 실제 키가 6f와 7f 사이를 오갔는지 확인했다. 각 실행의 중앙값 범위는 R04 46.546~75.916ms, R05 51.013~56.730ms다. 작은 모션의 전체 입력 지연에는 일관된 개선이 없었다. R08에서 그래프·채널 박스·뷰포트가 수행하는 작업과 그리기 비용을 분리해 측정한다. Windows에서 실제 표시까지 걸리는 시간은 별도 측정이 필요하다.
+
+Release 빌드 후 저장소 루트에서 다음과 같이 재현한다. Skia 실행에는 예제 초상 파일 `docs/guide/art/portrait.png`가 필요하다.
+
+```sh
+mkdir -p "$PWD/render"
+MT_RENDER_DIR="$PWD/render" MT_LARGE_MOTION="$PWD/large-motion.txt" MT_KEY_INPUT="$PWD/key-input.txt" \
+  dotnet test tests/Mt.App.Tests -c Release --no-build -m:1 \
+  --filter 'FullyQualifiedName~LargeMotionRoundTrip|FullyQualifiedName~NudgeOnlyMovesSelectedKeysAndKeepsPlayhead'
+```

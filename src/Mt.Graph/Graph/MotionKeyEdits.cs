@@ -139,6 +139,12 @@ public static class MotionKeyEdits
     /// </summary>
     public static Action? PasteKeys(
         MotionAsset motion, KeyClipboard clipboard, float atTime, Func<float, float>? snap, IReadOnlyList<CurveRef>? targets, List<KeyRef> pasted)
+        => PasteKeys(motion, clipboard, atTime, snap, targets, pasted, null);
+
+    /// <summary>붙여넣기 대상이 확정된 뒤, 채널이나 축을 만들기 전에 호스트에 알린다.</summary>
+    public static Action? PasteKeys(
+        MotionAsset motion, KeyClipboard clipboard, float atTime, Func<float, float>? snap, IReadOnlyList<CurveRef>? targets,
+        List<KeyRef> pasted, Action<CurveRef>? beforeWrite)
     {
         ArgumentNullException.ThrowIfNull(motion);
         ArgumentNullException.ThrowIfNull(clipboard);
@@ -157,6 +163,7 @@ public static class MotionKeyEdits
         {
             foreach ((CurveRef curveRef, IReadOnlyList<KeyAsset> keys) in items)
             {
+                beforeWrite?.Invoke(curveRef);
                 ChannelAsset? channel = motion.FindChannel(curveRef.Node, curveRef.Kind);
 
                 if (channel is null)

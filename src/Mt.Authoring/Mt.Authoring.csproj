@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Mt.Authoring.Tests" />
+    <InternalsVisibleTo Include="Mt.App.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- 내장 기본값: 런타임 ExportedTuning의 사본(덤프 없이도 캐릭터 리그가 선다)과 프리팹에서 뽑은 무대 뼈대.

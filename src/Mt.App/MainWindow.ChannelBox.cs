@@ -428,7 +428,7 @@ public partial class MainWindow
                 }
 
                 // 배율 X·Y와 깊이 Y(level 커브의 값)가 한 손잡이 — 되돌리기 하나.
-                _session.Editor.Batch(MotionChangeKind.Keys, () =>
+                _session.Editor.KeyBatch(() =>
                 {
                     EnsurePreviewModeForGroup(motion, c);
                     _viewport.SetComponents(c.Node, c.Kind, c.Axes.Select(a => (a, scale)).ToList());
@@ -441,7 +441,7 @@ public partial class MainWindow
                 return;
             }
 
-            _session.Editor.Batch(MotionChangeKind.Keys, () =>
+            _session.Editor.KeyBatch(() =>
             {
                 EnsurePreviewModeForGroup(motion, c); // 첫 키의 재생 기준 자동 변경은 그 키와 같은 칸
                 _viewport.SetComponent(c.Node, c.Kind, axis, target);
@@ -457,7 +457,7 @@ public partial class MainWindow
             return;
         }
 
-        Guard("키 놓기", () => _session.Editor.Batch(MotionChangeKind.Keys, () =>
+        Guard("키 놓기", () => _session.Editor.KeyBatch(() =>
         {
             EnsurePreviewModeForGroup(motion, c); // 첫 키의 재생 기준 자동 변경은 그 키와 같은 칸
 

@@ -348,8 +348,9 @@ public sealed partial class MotionEditor
         float from = EmojiAsset.SecondsOf(frames[0]) - MotionRules.Tolerance;
         float to = EmojiAsset.SecondsOf(frames[^1]) + MotionRules.Tolerance;
 
-        Mutate(MotionChangeKind.Keys, () =>
+        KeyBatch(() =>
         {
+            TrackCurve(emoji.Timeline, new CurveRef(node, ChannelKind.Image, Axis.X));
             ChannelAsset channel = emoji.Timeline.FindChannel(node, ChannelKind.Image) ?? AddTo(emoji.Timeline, new ChannelAsset { Node = node, Kind = ChannelKind.Image });
             List<KeyAsset> keys = channel.X?.Keys.Where(k => k.T < from || k.T > to).ToList() ?? new List<KeyAsset>();
 
@@ -404,7 +405,7 @@ public sealed partial class MotionEditor
         float to = EmojiAsset.SecondsOf(endFrame) + MotionRules.Tolerance;
         int laid = 0;
 
-        Mutate(MotionChangeKind.Keys, () =>
+        KeyBatch(() =>
         {
             foreach (string target in targets.Distinct(StringComparer.Ordinal))
             {
@@ -412,6 +413,7 @@ public sealed partial class MotionEditor
 
                 foreach (EmojiMoveCurve curve in EmojiMoves.Curves(move))
                 {
+                    foreach (Axis axis in curve.Axes) TrackCurve(emoji.Timeline, new CurveRef(node, curve.Kind, axis));
                     ChannelAsset? channel = emoji.Timeline.FindChannel(node, curve.Kind);
 
                     if (channel is null)

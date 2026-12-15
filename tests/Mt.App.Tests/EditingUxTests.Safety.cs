@@ -189,9 +189,14 @@ public sealed partial class EditingUxTests
         var graph = w.Graph;
         graph.Tool = Views.GraphTool.Move;
         var key = new KeyRef(Body, 1);
+        var editor = w.Session.Editor;
+        editor.SetKeyValues("nod", [key], k => k.V + 1);
+        editor.Undo();
+        Assert.True(editor.CanRedo);
+        var io = editor.SnapshotIo;
         graph.Selection.Set(new[] { key });
         var before = BodyKeys(w);
-        long revision = w.Session.Editor.Revision;
+        long revision = editor.Revision;
         if (input == "number") w.MoveKeyTime("15f");
         else
         {
@@ -209,6 +214,8 @@ public sealed partial class EditingUxTests
         Assert.Equal(before, BodyKeys(w));
         Assert.Equal(revision, w.Session.Editor.Revision);
         Assert.Equal(key, Assert.Single(graph.Selection));
+        Assert.True(editor.CanRedo);
+        Assert.Equal(io, editor.SnapshotIo);
         var dir = Directory.CreateTempSubdirectory();
         try { Assert.True(w.Session.Export(Path.Combine(dir.FullName, "motion.json"))); }
         finally { dir.Delete(true); }

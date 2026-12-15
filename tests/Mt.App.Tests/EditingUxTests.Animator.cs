@@ -76,6 +76,7 @@ public sealed partial class EditingUxTests
         float ReadPose() => w.Viewport.ComponentValue(Body.Node, Body.Kind, Axis.Y)!.Value;
         float before = ReadPose();
         var editor = w.Session.Editor;
+        var io = editor.SnapshotIo;
         long revision = editor.Revision;
         var start = g.TranslatePoint(g.ScreenPositionOf(key)!.Value, w)!.Value + new Vector(40, 0);
         var end = start + new Vector(0, -26);
@@ -96,11 +97,13 @@ public sealed partial class EditingUxTests
         Assert.Equal(cancel ? before : preview, ReadPose(), 4);
         if (cancel) Assert.Equal(before.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
             w.ControllerValueText("body", Axis.Y));
+        Assert.Equal(io, editor.SnapshotIo);
         if (cancel) return;
         editor.Undo();
         Assert.Equal(before, ReadPose(), 4);
         editor.Redo();
         Assert.Equal(preview, ReadPose(), 4);
+        Assert.Equal(io, editor.SnapshotIo);
     });
 
     [Theory]
@@ -128,6 +131,19 @@ public sealed partial class EditingUxTests
         Assert.Equal(7f / 30, BodyKeys(w)[1].T, 5);
         editor.Undo();
         Assert.Equal(old, BodyKeys(w));
+
+        if (!graph || Environment.GetEnvironmentVariable("MT_KEY_INPUT") is not { } output) return;
+        var samples = new List<double>();
+        for (int i = 0; i < 60; i++)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            w.KeyPressQwerty(i % 2 == 0 ? PhysicalKey.Period : PhysicalKey.Comma, RawInputModifiers.Shift);
+            Dispatcher.UIThread.RunJobs();
+            samples.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            Assert.Equal((i % 2 == 0 ? 7f : 6f) / 30, BodyKeys(w)[1].T, 5);
+        }
+        samples.Sort();
+        File.WriteAllText(output, FormattableString.Invariant($"nudge-60 median={samples[30]:F3} p95={samples[56]:F3} ms"));
     });
 
     [Fact]

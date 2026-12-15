@@ -52,6 +52,7 @@ public sealed partial class MotionEditor
     {
         if (_edit is not null)
         {
+            TrackCurve(motion, new CurveRef(channel.Node, channel.Kind, axis));
             channel.Set(axis, next);
             return;
         }
@@ -60,6 +61,15 @@ public sealed partial class MotionEditor
         var address = new CurveRef(channel.Node, channel.Kind, axis);
         var current = UniqueChannel(motion, address).Get(axis);
         if (next is not null) EnforceStepped(channel.Kind, next);
+        var target = new MotionTarget(motion.Name, TokenOf(motion));
+        if (Difference(target, address, current, next) is not { } inverse) return;
+        channel.Set(axis, next);
+        CommitLocal(inverse, MotionChangeKind.Keys);
+    }
+
+    private static CurveChange? Difference(MotionTarget target, CurveRef address,
+        ComponentCurve? current, ComponentCurve? next)
+    {
         IReadOnlyList<KeyAsset> before = current?.Keys ?? [];
         IReadOnlyList<KeyAsset> after = next?.Keys ?? [];
         foreach (var key in after)
@@ -70,7 +80,7 @@ public sealed partial class MotionEditor
         int common = Math.Min(before.Count, after.Count);
         int start = 0, end = 0;
         while (start < common && new KeyValue(before[start]) == new KeyValue(after[start])) start++;
-        if (start == before.Count && start == after.Count && (current is null) == (next is null)) return;
+        if (start == before.Count && start == after.Count && (current is null) == (next is null)) return null;
         while (start + end < common && new KeyValue(before[^(end + 1)]) == new KeyValue(after[^(end + 1)])) end++;
 
         KeyValue[] Segment(IReadOnlyList<KeyAsset> keys)
@@ -80,9 +90,6 @@ public sealed partial class MotionEditor
             return values;
         }
 
-        var inverse = new CurveChange(new MotionTarget(motion.Name, TokenOf(motion)),
-            address, next?.Keys.Count, current?.Keys.Count, start, Segment(after), Segment(before));
-        channel.Set(axis, next);
-        CommitLocal(inverse, MotionChangeKind.Keys);
+        return new CurveChange(target, address, next?.Keys.Count, current?.Keys.Count, start, Segment(after), Segment(before));
     }
 }

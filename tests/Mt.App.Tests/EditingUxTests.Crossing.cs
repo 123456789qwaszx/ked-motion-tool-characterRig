@@ -29,6 +29,7 @@ public sealed partial class EditingUxTests
     {
         w.ChooseWorkspace(WorkspaceKind.Graph);
         PrepareCrossing(w);
+        var io = w.Session.Editor.SnapshotIo;
         var graph = w.Graph;
         var original = BodyKeys(w);
         var source = new KeyRef(Body, 1);
@@ -55,6 +56,7 @@ public sealed partial class EditingUxTests
         w.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
         w.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
         Assert.Equal(new[] { original[0], original[2], original[3] }, BodyKeys(w));
+        Assert.Equal(io, w.Session.Editor.SnapshotIo);
     });
 
     [Theory]
@@ -64,6 +66,7 @@ public sealed partial class EditingUxTests
     {
         w.ChooseWorkspace(WorkspaceKind.Graph);
         PrepareCrossing(w);
+        var io = w.Session.Editor.SnapshotIo;
         var original = BodyKeys(w);
         var selection = w.Graph.Selection;
         selection.Set([new KeyRef(Body, 0), new KeyRef(Body, 1), new KeyRef(Body, 3)]);
@@ -86,6 +89,7 @@ public sealed partial class EditingUxTests
         w.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
         w.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
         Assert.Equal(original[2], Assert.Single(BodyKeys(w)));
+        Assert.Equal(io, w.Session.Editor.SnapshotIo);
     });
 
     [Theory]
@@ -97,6 +101,7 @@ public sealed partial class EditingUxTests
         bool graph = input != "dope";
         w.ChooseWorkspace(graph ? WorkspaceKind.Graph : WorkspaceKind.Timing);
         PrepareCrossing(w);
+        var io = w.Session.Editor.SnapshotIo;
         var g = w.Graph;
         var d = w.Dope;
         Control panel = graph ? g : d;
@@ -154,6 +159,7 @@ public sealed partial class EditingUxTests
             Assert.DoesNotContain(BodyKeys(w), k => k.V == -30);
         }
         Assert.Contains(BodyKeys(w), k => k.V == 40 && k.T == .2f);
+        Assert.Equal(io, w.Session.Editor.SnapshotIo);
     }, 1440, 900);
 
     [Fact]

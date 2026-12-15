@@ -12,6 +12,28 @@ public sealed partial class MotionEditor
         public abstract HistoryChange Apply(MotionEditor editor);
     }
 
+    private sealed record ChangeGroup(HistoryChange[] Changes) : HistoryChange
+    {
+        public override HistoryChange Apply(MotionEditor editor)
+        {
+            var inverse = new HistoryChange[Changes.Length];
+            int done = 0;
+            try
+            {
+                for (; done < Changes.Length; done++)
+                    inverse[^(done + 1)] = Changes[done].Apply(editor);
+                return new ChangeGroup(inverse);
+            }
+            catch
+            {
+                // 뒤쪽 축이 거부돼도 먼저 적용한 축과 채널은 원래 상태로 되돌린다.
+                for (int i = Changes.Length - done; i < Changes.Length; i++)
+                    inverse[i].Apply(editor);
+                throw;
+            }
+        }
+    }
+
     // 이름 변경과 문서 복원을 넘어 같은 모션을 찾되, 이력이 모델 자체를 붙잡지는 않는다.
     private sealed class MotionToken { }
     private readonly ConditionalWeakTable<MotionAsset, MotionToken> _tokens = new();
@@ -29,6 +51,9 @@ public sealed partial class MotionEditor
 
     internal int SnapshotCount { get; private set; }
 
+    private int _restoreCount;
+    internal (int Writes, int Reads) SnapshotIo => (SnapshotCount, _restoreCount);
+
     private Snapshot Capture()
     {
         SnapshotCount++;
@@ -37,6 +62,7 @@ public sealed partial class MotionEditor
 
     private void Restore(Snapshot snapshot)
     {
+        _restoreCount++;
         var restored = MotionDocumentJson.Restore(snapshot.Bytes);
         BindTokens(restored, snapshot.Tokens);
         Document = restored;

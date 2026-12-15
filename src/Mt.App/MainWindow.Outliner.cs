@@ -597,11 +597,11 @@ public partial class MainWindow
     {
         if (_viewport.HasPending || _graph.Motion is not { } motion || SelectedControllerOf(motion) is not { } c)
         {
-            Guard("키 놓기", () => _session.Editor.Batch(MotionChangeKind.Keys, _viewport.SetKey)); // 키 없는 포즈 전부가 되돌리기 한 칸
+            Guard("키 놓기", () => _session.Editor.KeyBatch(_viewport.SetKey)); // 키 없는 포즈 전부가 되돌리기 한 칸
             return;
         }
 
-        Guard("키 놓기", () => _session.Editor.Batch(MotionChangeKind.Keys, () =>
+        Guard("키 놓기", () => _session.Editor.KeyBatch(() =>
         {
             if (c.Bake == ControllerBake.DepthLevel)
             {

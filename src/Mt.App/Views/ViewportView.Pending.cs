@@ -170,6 +170,6 @@ public sealed partial class ViewportView
             return;
         }
 
-        _editor.Batch(MotionChangeKind.Keys, () => WithPendingHistory(operation));
+        _editor.KeyBatch(() => WithPendingHistory(operation));
     }
 }

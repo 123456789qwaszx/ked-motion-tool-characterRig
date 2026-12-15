@@ -9,10 +9,11 @@ public sealed partial class MotionEditor
     private sealed record ExternalEdit(Action Undo, Action Redo, bool SelectionOnly = false);
     private sealed record HistoryEntry(HistoryChange? Change, long Expected, long State, IReadOnlyList<ExternalEdit> Sides);
 
-    private sealed class Edit(MotionChangeKind kind, Snapshot before, bool gesture)
+    private sealed class Edit(MotionChangeKind kind, Snapshot? before, bool gesture)
     {
         public MotionChangeKind Kind { get; } = kind;
-        public Snapshot Before { get; } = before;
+        public Snapshot? Before { get; } = before;
+        public KeyEdit? Keys { get; } = before is null ? new KeyEdit() : null;
         public bool Gesture { get; } = gesture;
         public bool Previewed { get; set; }
         public List<ExternalEdit> Sides { get; } = new();
@@ -130,16 +131,34 @@ public sealed partial class MotionEditor
     private void Mutate(MotionChangeKind kind, Action change) => Batch(kind, change);
 
     /// <summary>중첩된 명령은 바깥 조작의 스냅샷과 이력을 공유한다.</summary>
-    public void Batch(MotionChangeKind kind, Action change)
+    public void Batch(MotionChangeKind kind, Action change) => RunBatch(kind, change, keysOnly: false);
+
+    /// <summary>키 명령과 첫 키의 재생 기준, 선택·포즈만 묶는다. 다른 구조 변경이 필요하면 처음부터 Batch를 쓴다.</summary>
+    public void KeyBatch(Action change, MotionChangeKind kind = MotionChangeKind.Keys)
+        => RunBatch(kind, change, keysOnly: true);
+
+    private void RunBatch(MotionChangeKind kind, Action change, bool keysOnly)
     {
         ArgumentNullException.ThrowIfNull(change);
         if (_edit is not null)
         {
-            change();
+            var keys = _edit.Keys;
+            try
+            {
+                if (!keysOnly && keys is not null)
+                    throw new InvalidOperationException("키 편집 도중에 일반 문서 변경을 시작할 수 없습니다.");
+                change();
+            }
+            catch
+            {
+                // 화면에서 안쪽 오류를 처리해도 앞서 바꾼 채널만 확정하지 않는다.
+                if (keys is not null) keys.Failed = true;
+                throw;
+            }
             return;
         }
 
-        Begin(kind, gesture: false);
+        Begin(kind, gesture: false, keysOnly);
         try { change(); }
         catch
         {
@@ -149,13 +168,15 @@ public sealed partial class MotionEditor
         Commit();
     }
 
-    private void Begin(MotionChangeKind kind, bool gesture)
+    private void Begin(MotionChangeKind kind, bool gesture, bool keysOnly = false)
     {
         if (_edit is not null || IsRestoring)
             throw new InvalidOperationException("편집 중에 다른 조작을 시작할 수 없습니다.");
 
-        _edit = new Edit(kind, Capture(), gesture);
+        _edit = new Edit(kind, keysOnly ? null : Capture(), gesture);
     }
+
+    public void BeginKeyGesture() => Begin(MotionChangeKind.Keys, gesture: true, keysOnly: true);
 
     public void BeginGesture(MotionChangeKind kind) => Begin(kind, gesture: true);
 
@@ -163,7 +184,8 @@ public sealed partial class MotionEditor
     public void GestureChanged()
     {
         if (_edit is not { Gesture: true } edit) return;
-        StepAlwaysSteppedChannels();
+        if (edit.Keys is { } keys) keys.Normalize();
+        else StepAlwaysSteppedChannels();
         edit.Previewed = true;
         Notify(edit.Kind);
     }
@@ -185,7 +207,8 @@ public sealed partial class MotionEditor
         IsRestoring = true;
         try
         {
-            Restore(edit.Before);
+            if (edit.Keys is { } keys) keys.Rollback();
+            else Restore(edit.Before!);
             _committed = null;
             for (int i = edit.Sides.Count - 1; i >= 0; i--) edit.Sides[i].Undo();
             Notify(MotionChangeKind.Structure);
@@ -196,11 +219,15 @@ public sealed partial class MotionEditor
     private void Commit()
     {
         Edit edit = _edit!;
-        Snapshot after;
+        HistoryChange? inverse;
         try
         {
-            StepAlwaysSteppedChannels();
-            after = Capture();
+            if (edit.Keys is { } keys)
+            {
+                inverse = keys.Finish(this);
+                if (inverse is not null) _committed = null;
+            }
+            else inverse = FinishSnapshot(edit.Before!);
         }
         catch
         {
@@ -209,14 +236,21 @@ public sealed partial class MotionEditor
         }
 
         _edit = null;
-        bool changed = !after.Bytes.AsSpan().SequenceEqual(edit.Before.Bytes);
+        if (inverse is not null || edit.Sides.Exists(s => !s.SelectionOnly))
+            RecordCommit(inverse, edit.Sides);
+        if (inverse is not null || edit.Previewed) Notify(edit.Kind);
+    }
+
+    private Snapshot? FinishSnapshot(Snapshot before)
+    {
+        StepAlwaysSteppedChannels();
+        var after = Capture();
+        bool changed = !after.Bytes.AsSpan().SequenceEqual(before.Bytes);
         // 내용이 같은 사본으로 교체한 경우에도 이전 이력에서 참조하는 자산 번호를 유지한다.
-        if (!changed && !after.Tokens.AsSpan().SequenceEqual(edit.Before.Tokens))
-            BindTokens(Document, edit.Before.Tokens);
-        _committed = changed ? after : edit.Before;
-        if (changed || edit.Sides.Exists(s => !s.SelectionOnly))
-            RecordCommit(changed ? edit.Before : null, edit.Sides);
-        if (changed || edit.Previewed) Notify(edit.Kind);
+        if (!changed && !after.Tokens.AsSpan().SequenceEqual(before.Tokens))
+            BindTokens(Document, before.Tokens);
+        _committed = changed ? after : before;
+        return changed ? before : null;
     }
 
     private void RecordCommit(HistoryChange? inverse, IReadOnlyList<ExternalEdit> sides)

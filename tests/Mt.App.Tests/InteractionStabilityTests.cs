@@ -106,6 +106,7 @@ public class InteractionStabilityTests
             view.SetRig(RigSchemaFile.Load(TestDocuments.FixturePath("rig-schemas.json")));
             view.Bind(editor, "nod");
             Dispatcher.UIThread.RunJobs();
+            var io = editor.SnapshotIo;
             view.ScrubTo(.15);
             view.SetComponents(Node, Position, new[] { (Axis.X, 25f), (Axis.Y, 32f) });
             Assert.True(view.IsPending(Node, Position, Axis.Y));
@@ -152,6 +153,7 @@ public class InteractionStabilityTests
             Assert.Equal(32f, view.ComponentValue(Node, Position, Axis.Y)!.Value, 3);
             view.SetKey();
             Assert.False(view.IsPending(Node, Position, Axis.Y));
+            Assert.Equal(io, editor.SnapshotIo);
             Assert.Equal(32f, view.ComponentValue(Node, Position, Axis.Y)!.Value, 3);
         }
         finally { window.Close(); }

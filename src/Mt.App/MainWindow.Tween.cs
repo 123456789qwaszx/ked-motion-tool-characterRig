@@ -369,7 +369,7 @@ public partial class MainWindow
         {
             if (!editor.InGesture)
             {
-                editor.BeginGesture(MotionChangeKind.Keys);
+                editor.BeginKeyGesture();
             }
 
             try
@@ -409,7 +409,7 @@ public partial class MainWindow
 
         if (_tweenButtons.IsEnabled && TweenTargetNow(out _) is { Curves.Count: > 0 } target)
         {
-            Guard("트윈", () => _session.Editor.Batch(MotionChangeKind.Keys, () => TweenAt(target, percent)));
+            Guard("트윈", () => _session.Editor.KeyBatch(() => TweenAt(target, percent)));
         }
     }
 }

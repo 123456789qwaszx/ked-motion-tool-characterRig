@@ -8,7 +8,7 @@ namespace Mt.Authoring.Editing;
 /// 문서를 바꾸는 유일한 통로.
 ///
 /// 화면들은 서로 이야기하지 않는다 — 전부 여기에 의도를 전달하고 <see cref="Changed"/>를 듣고 다시 그린다.
-/// 독립된 길이·단일 축 변경은 전후 값을 기록하고, 묶음과 구조 변경은 문서 스냅샷을 쓴다.
+/// 길이와 키 편집은 전후 값을 기록하고, 일반 묶음과 구조 변경은 문서 스냅샷을 쓴다.
 /// 두 형식 모두 같은 이력에서 사용자 조작 하나를 한 칸으로 다룬다.
 ///
 /// 명령은 모델을 고치되 **규칙을 강제하지 않는다** — 키를 길이 밖에 두거나 relative 첫 키를 0 아닌 값으로 두는 것은
@@ -42,7 +42,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
 
     MotionAsset? IGraphEditor.FindMotion(string name) => Document.Find(name);
 
-    void IGraphEditor.Batch(Action change) => Batch(MotionChangeKind.Keys, change);
+    void IGraphEditor.Batch(Action change) => KeyBatch(change);
 
     /// <summary>실제로 바뀐 횟수. 두 시점의 값이 같으면 그 사이에 아무 일도 없었다.</summary>
     public long Revision { get; private set; }
@@ -421,7 +421,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     public void SetDuration(string name, float seconds)
     {
         MotionAsset motion = Require(name);
-        if (_edit is not null) motion.Duration = seconds;
+        if (_edit is not null) Mutate(MotionChangeKind.Metadata, () => motion.Duration = seconds);
         else ChangeDuration(motion, seconds);
     }
 
@@ -441,7 +441,12 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             return;
         }
 
-        Mutate(MotionChangeKind.Metadata, () => motion.PreviewMode = mode);
+        if (_edit?.Keys is { } keys)
+        {
+            keys.Track(motion);
+            motion.PreviewMode = mode;
+        }
+        else Mutate(MotionChangeKind.Metadata, () => motion.PreviewMode = mode);
     }
 
     // ── 채널 ──────────────────────────────────────────────────────────
@@ -540,9 +545,10 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             return;
         }
 
-        if (MotionKeyEdits.SetKeysMany(Require(name), list) is { } change)
+        var motion = Require(name);
+        if (MotionKeyEdits.SetKeysMany(motion, list) is { } change)
         {
-            Mutate(MotionChangeKind.Keys, change);
+            EditCurves(motion, list.Select(edit => edit.Curve), change);
         }
     }
 
@@ -551,9 +557,11 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     {
         ArgumentNullException.ThrowIfNull(keys);
 
-        if (MotionKeyEdits.SetTangentMode(Require(name), keys, mode) is { } change)
+        var motion = Require(name);
+        var list = keys.ToList();
+        if (MotionKeyEdits.SetTangentMode(motion, list, mode) is { } change)
         {
-            Mutate(MotionChangeKind.Keys, change);
+            EditCurves(motion, list.Select(key => key.Curve), change);
         }
     }
 
@@ -562,16 +570,19 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     {
         ArgumentNullException.ThrowIfNull(keys);
 
-        if (MotionKeyEdits.SetBroken(Require(name), keys, broken) is { } change)
+        var motion = Require(name);
+        var list = keys.ToList();
+        if (MotionKeyEdits.SetBroken(motion, list, broken) is { } change)
         {
-            Mutate(MotionChangeKind.Keys, change);
+            EditCurves(motion, list.Select(key => key.Curve), change);
         }
     }
 
     /// <summary>핸들을 끈 결과. 모드는 free가 된다. 끊기지 않은 키는 양쪽이 같이 돈다 — 호출부가 같은 값을 넣는다.</summary>
     public void SetTangents(string name, KeyRef key, float inTangent, float outTangent)
     {
-        Mutate(MotionChangeKind.Keys, MotionKeyEdits.SetTangents(Require(name), key, inTangent, outTangent));
+        var motion = Require(name);
+        EditCurves(motion, [key.Curve], MotionKeyEdits.SetTangents(motion, key, inTangent, outTangent));
     }
 
     /// <summary>
@@ -602,10 +613,11 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             return result;
         }
 
-        Mutate(MotionChangeKind.Keys, () =>
+        KeyBatch(() =>
         {
             foreach ((string node, ChannelKind kind, IReadOnlyList<(Axis Axis, float Value)> values) in list)
             {
+                foreach (var (axis, _) in values) TrackCurve(motion, new CurveRef(node, kind, axis));
                 ChannelAsset? channel = motion.FindChannel(node, kind);
 
                 if (channel is null)
@@ -648,10 +660,10 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
     {
         var result = new List<KeyRef>();
 
-        if (MotionKeyEdits.PasteKeys(Require(name), clipboard, atTime, snap, targets, result) is { } change)
-        {
-            Mutate(MotionChangeKind.Keys, change);
-        }
+        var motion = Require(name);
+        if (MotionKeyEdits.PasteKeys(motion, clipboard, atTime, snap, targets, result,
+            curve => TrackCurve(motion, curve)) is { } change)
+            KeyBatch(change);
 
         return result;
     }
@@ -745,8 +757,9 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         ChannelAsset channel = RequireChannel(motion, node, kind);
         KeyAsset copy = MotionKeyEdits.Clone(key);
 
-        Mutate(MotionChangeKind.Keys, () =>
+        KeyBatch(() =>
         {
+            TrackCurve(motion, new CurveRef(node, kind, axis));
             ComponentCurve curve = channel.Get(axis) ?? new ComponentCurve();
             curve.Keys.RemoveAll(k => Math.Abs(k.T - copy.T) <= MotionRules.Tolerance);
             curve.Keys.Add(copy);
@@ -755,7 +768,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
             channel.Set(axis, curve);
         });
 
-        return copy;
+        return MotionKeyEdits.Clone(copy);
     }
 
     /// <summary>키 하나의 값을 바꾼다. 시각이 바뀌면 다시 정렬하므로 index는 호출 뒤 유효하지 않을 수 있다.</summary>
@@ -836,7 +849,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
         MotionAsset motion = Require(name);
         var done = new List<CurveRef>();
 
-        Mutate(MotionChangeKind.Keys, () =>
+        KeyBatch(() =>
         {
             foreach (CurveRef curveRef in curves.Distinct())
             {
@@ -846,6 +859,7 @@ public sealed partial class MotionEditor : IGraphEditorWithHistory
                     continue;
                 }
 
+                TrackCurve(motion, curveRef);
                 int index = KeyOps.IndexAt(curve.Keys, time);
                 if (index >= 0)
                 {

@@ -787,13 +787,13 @@ public partial class MainWindow
             }
         }
 
-        _session.Editor.Batch(MotionChangeKind.Structure, () =>
+        _session.Editor.KeyBatch(() =>
         {
             foreach (string target in targets)
             {
                 KeyEmojiAt(emoji, target, kind);
             }
-        });
+        }, MotionChangeKind.Structure);
     }
 
     /// <summary>지금 시각(프레임에 붙여)에 그 대상(""= 이모지 전체)의 지금 값을 키로 — "키 놓기"의 단추와 그래프 목록의 "키 없음 ＋"가 같이 쓴다.</summary>
