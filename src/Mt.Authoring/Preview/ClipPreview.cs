@@ -93,7 +93,7 @@ public static class ClipPreview
 
             for (int cycle = 0; cycle < cycles; cycle++)
             {
-                double start = block.At + cycle * (double)motion.Duration;
+                double start = ClipTiming.CycleStart(block, motion, cycle);
 
                 if (start > seconds)
                 {

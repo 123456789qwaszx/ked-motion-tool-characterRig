@@ -95,6 +95,23 @@ public sealed class ClipBlock
 /// <summary>클립의 시간 셈 — 블록 길이는 참조하는 모션의 길이다.</summary>
 public static class ClipTiming
 {
+    /// <summary>반복 블록의 회차 시작 시각(클립 기준 초). 첫 회차는 0번이다.</summary>
+    public static double CycleStart(ClipBlock block, MotionAsset motion, int cycle)
+        => block.At + cycle * (double)motion.Duration;
+
+    /// <summary>편집할 회차와 모션 시각. 경계에서는 앞 회차의 마지막 키를 편집한다.</summary>
+    public static (int Cycle, double Local, bool InRange) CycleAt(ClipBlock block, MotionAsset motion, double seconds)
+    {
+        const double epsilon = 1e-6;
+        double total = seconds - block.At;
+        double duration = motion.Duration;
+        if (duration <= 1e-9) return (0, total, Math.Abs(total) <= epsilon);
+
+        int cycle = Math.Clamp((int)Math.Ceiling((total - epsilon) / duration) - 1, 0, block.Cycles - 1);
+        return (cycle, seconds - CycleStart(block, motion, cycle),
+            total >= -epsilon && total <= duration * block.Cycles + epsilon);
+    }
+
     /// <summary>블록의 길이 — 그 모션의 길이 × 도는 횟수(모션이 문서에 없으면 0).</summary>
     public static float LengthOf(MotionDocument document, ClipBlock block)
     {

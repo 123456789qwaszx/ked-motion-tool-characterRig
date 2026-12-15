@@ -67,6 +67,25 @@ public class ClipPreviewTests
     private static void Near(float expected, float actual) => Assert.InRange(actual, expected - 1e-3f, expected + 1e-3f);
 
     [Fact]
+    public void ClipEditTimeKeepsTheLastKeyAtRepeatBoundaries()
+    {
+        var motion = new MotionAsset { Duration = .6f };
+        var block = new ClipBlock { At = .5f, Repeat = 3 };
+        double edge = ClipTiming.CycleStart(block, motion, 1);
+        Assert.False(ClipTiming.CycleAt(block, motion, .49).InRange);
+        Assert.Equal((0, (double)motion.Duration, true), ClipTiming.CycleAt(block, motion, edge));
+        Assert.Equal(0, ClipTiming.CycleAt(block, motion, edge + .5e-6).Cycle);
+        Assert.Equal(1, ClipTiming.CycleAt(block, motion, edge + 2e-6).Cycle);
+        double end = ClipTiming.CycleStart(block, motion, 3);
+        Assert.Equal((2, (double)motion.Duration, true), ClipTiming.CycleAt(block, motion, end));
+        Assert.False(ClipTiming.CycleAt(block, motion, end + .01).InRange);
+
+        motion.Duration = 0;
+        Assert.Equal((0, 0d, true), ClipTiming.CycleAt(block, motion, .5));
+        Assert.False(ClipTiming.CycleAt(block, motion, .51).InRange);
+    }
+
+    [Fact]
     public void 두_출연자가_시간차로_움직인다()
     {
         MotionEditor editor = NewEditor();

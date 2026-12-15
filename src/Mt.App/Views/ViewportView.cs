@@ -1,11 +1,8 @@
-using System.Diagnostics;
-using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Threading;
 using Ked.Presentation.Core;
 using Mt.Authoring.Editing;
 using Mt.Authoring.Graph;
@@ -16,12 +13,8 @@ using Mt.Authoring.Rig;
 namespace Mt.App.Views;
 
 /// <summary>
-/// 뷰포트 — 리그 덤프로 세운 트리 위에 초상 한 장을 올리고 모션을 재생한다.
-///
-/// 포즈는 <see cref="MotionPreview"/>(코어 수학), 자리는 <see cref="PortraitLayout"/>(런타임 사이징)이다 —
-/// 여기에는 그리기·시계·입력만 있다. 무대는 기준 해상도 크기이고 컨트롤 안에 레터박스로 맞춘다.
-/// 깊이는 mid(DepthScale 1) 고정이고 카메라는 없다 — v1 범위.
-///
+/// 모션, 연출 클립, 이모지가 공유하는 뷰포트. 재생 시계와 편집 시각은 Playback에서 관리한다.
+/// Pose와 EmojiPose가 평가한 트리를 Render에서 화면에 그린다.
 /// 타임 슬라이더는 따로(<see cref="TimeSliderView"/>)다. 재생 토글은 전역 Alt+`(셸), Home/End 처음/끝.
 /// <b>포즈 들고 스크럽</b>(마야 MMB 드래그): <see cref="HoldScrubTo"/>로 시각을 옮겨도 보이는 포즈는 그대로라 S로 그 포즈를 다른 프레임에 키한다.
 /// </summary>
@@ -29,34 +22,7 @@ public sealed partial class ViewportView : Control
 {
     private const double Pad = 8;
 
-    private static readonly IBrush Background = new SolidColorBrush(Color.FromArgb(255, 16, 16, 22));
-    private static readonly IBrush StageBrush = new SolidColorBrush(Color.FromArgb(255, 44, 44, 58));
-    private static readonly Pen StagePen = new(new SolidColorBrush(Color.FromArgb(120, 148, 163, 184)), 1);
-    private static readonly Pen PlaceholderPen = new(new SolidColorBrush(Color.FromArgb(200, 226, 232, 240)), 1.5, DashStyle.Dash);
-    private static readonly IBrush PlaceholderFill = new SolidColorBrush(Color.FromArgb(40, 226, 232, 240));
-    private static readonly Pen XAxisPen = new(new SolidColorBrush(Color.FromArgb(230, 248, 113, 113)), 2);
-    private static readonly Pen YAxisPen = new(new SolidColorBrush(Color.FromArgb(230, 74, 222, 128)), 2);
-    private static readonly IBrush PivotBrush = new SolidColorBrush(Color.FromArgb(240, 250, 204, 21));
-    private static readonly Pen GridMinorPen = new(new SolidColorBrush(Color.FromArgb(23, 255, 255, 255)), 1);
-    private static readonly Pen GridMajorPen = new(new SolidColorBrush(Color.FromArgb(49, 255, 255, 255)), 1);
-    private static readonly Pen WorldXPen = new(new SolidColorBrush(Color.FromArgb(200, 0xE2, 0x4C, 0x3F)), 1.5);
-    private static readonly Pen WorldYPen = new(new SolidColorBrush(Color.FromArgb(200, 0x5E, 0xC6, 0x5A)), 1.5);
-    private static readonly Pen ObjectOutlinePen = new(new SolidColorBrush(Color.FromArgb(180, 0x9E, 0xB4, 0xFF)), 1, DashStyle.Dash);
-    private static readonly Pen SelectedObjectPen = new(new SolidColorBrush(Color.FromArgb(230, 0xF9, 0xD7, 0x1C)), 1.5);
-    private static readonly IBrush LabelBrush = new SolidColorBrush(Color.FromArgb(200, 203, 213, 225));
-    private static readonly IBrush GizmoCenterBrush = new SolidColorBrush(Color.FromArgb(230, 250, 204, 21));
-    private static readonly IBrush GizmoXBrush = new SolidColorBrush(Color.FromArgb(240, 248, 113, 113));
-    private static readonly IBrush GizmoYBrush = new SolidColorBrush(Color.FromArgb(240, 74, 222, 128));
-    private static readonly Pen GizmoRingPen = new(new SolidColorBrush(Color.FromArgb(230, 96, 165, 250)), 2);
-    private static readonly Pen PendingPen = new(new SolidColorBrush(Color.FromArgb(220, 251, 146, 60)), 1.5, DashStyle.Dash);
-    private static readonly IBrush OutsideBrush = new SolidColorBrush(Color.FromArgb(185, 58, 58, 66));
-
-    private readonly PlaybackClock _clock = new();
-    private readonly DispatcherTimer _timer;
-    private readonly Stopwatch _stopwatch = new();
-
     private MotionEditor? _editor;
-    private MotionPreviewCache? _previewCache;
     private string? _motionName;
     private string? _clipName;
     private string? _lastClipName; // 모션을 열었다 돌아와도 같은 클립이면 끈 배역이 남는다
@@ -65,8 +31,6 @@ public sealed partial class ViewportView : Control
     private FocusTuningFile? _focus;
     // 무대 뼈대(PresentataionUIRoot). 리그가 있으면 내장 뼈대를 쓴다 — 카메라·패럴랙스가 이 트리에 들어간다.
     private RigSchemaRigDto? _stage;
-    // 씬 전체의 시작 상태(오브젝트마다 슬롯 접두사). 모션은 선택 오브젝트에만 얹는다.
-    private RectNodeTree? _template;
     private readonly Dictionary<string, Bitmap?> _portraits = new();
     private string? _selectedObjectId;
     internal MotionPlay? ComparisonPlay { get; init; }
@@ -154,18 +118,10 @@ public sealed partial class ViewportView : Control
         MinHeight = 120;
         ClipToBounds = true;
         Focusable = true;
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _timer.Tick += (_, _) => OnTick();
+        _timer.Tick += OnTick;
         _selection.Changed += OnSelectionChanged;
         _flags.Changed += OnFlagsChanged;
     }
-
-    public event EventHandler? TimeChanged;
-
-    public event EventHandler? PlayStateChanged;
-
-    /// <summary>재생 범위·모드·속도가 바뀌었다.</summary>
-    public event EventHandler? RangeChanged;
 
     /// <summary>키 없이 바꾼 포즈가 생기거나 사라졌다(S로 키를 놓거나 시각이 바뀌면 사라진다).</summary>
     public event EventHandler? PendingChanged;
@@ -331,60 +287,6 @@ public sealed partial class ViewportView : Control
         }
     }
 
-    /// <summary>
-    /// 클립 안에서 고치는 모션의 키가 **시계의** 어디에 놓였는가 — 타임 슬라이더가 틱으로 보인다. 반복하는 블록은 바퀴마다 다시 나온다.
-    /// 고치는 것이 없으면 빈 목록.
-    /// </summary>
-    public IReadOnlyList<double> ContextKeyTimes()
-    {
-        var times = new List<double>();
-
-        if (_editor is null)
-        {
-            return times;
-        }
-
-        if (ShownClip is not null && ContextEntry is { } entry && _editor.Document.Find(entry.Block.Motion) is { } blockMotion)
-        {
-            var keys = _editor.TimesFor(blockMotion);
-
-            for (int cycle = 0; cycle < entry.Block.Cycles; cycle++)
-            {
-                double from = entry.Block.At + cycle * (double)blockMotion.Duration;
-                times.AddRange(keys.Select(k => from + k));
-            }
-        }
-
-        return times;
-    }
-
-    /// <summary>
-    /// 지금 시각이 그 블록의 몇 번째 바퀴인가(반복하는 블록) — 바퀴 번호, 그 바퀴 안의 시각(모션 기준), 블록 안인가.
-    /// 바퀴의 끝과 다음 바퀴의 처음이 만나는 자리는 앞 바퀴의 끝으로 본다(마지막 키를 고치는 자리다).
-    /// </summary>
-    internal (int Cycle, double Local, bool InRange) CycleOf(ClipBlock block, MotionAsset motion)
-    {
-        double total = _clock.Time - block.At;
-        double duration = motion.Duration;
-
-        if (duration <= 1e-9)
-        {
-            return (0, total, Math.Abs(total) <= 1e-6);
-        }
-
-        int cycle = Math.Clamp((int)Math.Ceiling((total - 1e-6) / duration) - 1, 0, block.Cycles - 1);
-        return (cycle, total - cycle * duration, total >= -1e-6 && total <= duration * block.Cycles + 1e-6);
-    }
-
-    /// <summary>
-    /// 클립 시각과 그 블록의 모션 시각의 차 — 블록의 시작 + 지나온 바퀴들. 문맥이 없으면 0.
-    /// 셸이 그래프·도프 시트의 현재 시각을 이만큼 어긋나게 맞춘다.
-    /// </summary>
-    public double ClipBlockTimeOffset
-        => _editor is not null && ContextEntry is { } entry && _editor.Document.Find(entry.Block.Motion) is { } motion
-            ? entry.Block.At + CycleOf(entry.Block, motion).Cycle * (double)motion.Duration
-            : 0;
-
     /// <summary>문맥의 블록 — 클립을 보는 중이고, 그 자리에 블록이 있고, 꺼지지 않았을 때만.</summary>
     private (ClipTrack Track, ClipBlock Block)? ContextEntry
     {
@@ -405,53 +307,6 @@ public sealed partial class ViewportView : Control
     private SceneObject? ContextActor
         => _editor is not null && ShownClip is { } clip && ContextEntry is { } entry ? ClipPreview.ObjectOf(_editor.Document, clip, entry.Track) : null;
 
-    /// <summary>
-    /// 포즈를 키로 바꿀 모션 — 묶인 모션, 또는 클립 안에서 고치는 블록의 모션. 블록은 **지금 시각이 그 블록 안일 때만** 고친다:
-    /// 블록 밖에서는 그 모션이 보이지 않아, 잡은 포즈가 어디로 가는지 알 수 없다.
-    /// </summary>
-    public MotionAsset? EditMotion
-    {
-        get
-        {
-            if (Motion is { } bound)
-            {
-                return bound;
-            }
-
-            if (_editor is null || ContextEntry is not { } entry || ContextActor is null || _editor.Document.Find(entry.Block.Motion) is not { } motion)
-            {
-                return null;
-            }
-
-            return CycleOf(entry.Block, motion).InRange ? motion : null;
-        }
-    }
-
-    /// <summary>키를 놓는 시각(모션 기준) — 클립 안에서는 시계에서 블록의 시작을 뺀다.</summary>
-    internal double EditTime => ContextEntry is null ? _clock.Time : _clock.Time - ClipBlockTimeOffset;
-
-    /// <summary>문맥 블록의 지금 바퀴 — 시작값은 이 바퀴부터 뺀 상태다(앞 바퀴가 남긴 것은 시작값의 일부).</summary>
-    private int ContextCycle
-        => _editor is not null && ContextEntry is { } entry && _editor.Document.Find(entry.Block.Motion) is { } motion ? CycleOf(entry.Block, motion).Cycle : 0;
-
-    /// <summary>키 값을 읽는 기준 — 클립 안에서는 블록의 재생 기준(모션의 렌즈가 아니다).</summary>
-    private MotionChannelMode EditModeOf(MotionAsset motion) => ContextEntry?.Block.Mode ?? motion.PreviewMode;
-
-    /// <summary>
-    /// 키 값의 시작값 — 보통은 씬으로 세운 트리. 클립 안에서는 지금 시각의 클립 포즈에서 **이 블록만 뺀** 것이다
-    /// (앞 블록이 남긴 값 위에 이 블록이 얹힌다 — 미리보기와 같은 함수라 놓은 키가 보이는 자리에 그대로 선다).
-    /// </summary>
-    private RectNodeState StartStateOf(string key)
-    {
-        if (_editor is not null && _template is not null && ShownClip is { } clip && ContextEntry is { } entry)
-        {
-            RectNodeTree start = ClipPreview.Pose(_template, _editor.Document, clip, _clock.Time, IsClipTrackMuted, entry.Block, ContextCycle, _previewCache);
-            return start.GetState(key);
-        }
-
-        return _template!.GetState(key);
-    }
-
     /// <summary>선택 노드의 트리 키(접두사 포함).</summary>
     private string? SelectedKey => SelectedNode is null ? null : Prefix + SelectedNode;
 
@@ -464,7 +319,7 @@ public sealed partial class ViewportView : Control
     /// <summary>오브젝트의 그림(초상) 사각형 — 루트 공간. 그림 노드가 없는 리그면 루트 rect. 트리가 없으면 null.</summary>
     public Quad? ObjectQuad(string objectId)
     {
-        RectNodeTree? pose = PoseAt(_clock.Time);
+        RectNodeTree? pose = PoseAt(Time);
         SceneObject? o = Scene?.Find(objectId);
 
         if (pose is null || o is null)
@@ -490,38 +345,6 @@ public sealed partial class ViewportView : Control
             : PortraitLayout.PlaceholderAspect;
 
     private double SnapTime(double seconds) => SnapEnabled ? TimeSnap.Snap(seconds, SnapStep) : seconds;
-
-    /// <summary>지금 보이는 포즈 — 시각의 포즈에 키 없는 포즈를 얹은 것.</summary>
-    public RectNodeTree? CurrentPose()
-    {
-        if (_held is not null)
-        {
-            return _held;
-        }
-
-        RectNodeTree? pose = PoseAt(_clock.Time);
-
-        if (pose is null)
-        {
-            return null;
-        }
-
-        // 키가 없는 축만 덮는다. 다른 축은 그래프 편집과 실행 취소를 즉시 따라야 한다.
-        foreach (((string node, ChannelKind kind), HashSet<Axis> axes) in _pending)
-        {
-            string key = Prefix + node;
-            if (!_overrides.TryGetValue(key, out var pending) || !pose.Contains(key)) continue;
-            RectNodeState state = pose.GetState(key);
-            foreach (Axis axis in axes)
-                state = PoseEdit.WithComponent(kind, state, axis, PoseEdit.Component(kind, pending, axis));
-            pose.SetState(key, state);
-        }
-
-        if (_dragPose is { } preview && SelectedKey is { } target && pose.Contains(target))
-            pose.SetState(target, preview);
-
-        return pose;
-    }
 
     /// <summary>매니퓰레이터 중심(컨트롤 좌표). 테스트가 쓴다.</summary>
     public Point? GizmoCenter()
@@ -668,39 +491,6 @@ public sealed partial class ViewportView : Control
         InvalidateVisual();
     }
 
-    /// <summary>
-    /// 마야 MMB 스크럽 — 지금 보이는 포즈를 든 채 시각만 옮긴다. 처음 부르면 포즈를 들고, 놓을 때 <see cref="EndHoldScrub"/>.
-    /// 든 포즈는 S로 키하거나 Esc·보통 스크럽으로 버린다.
-    /// </summary>
-    public void HoldScrubTo(double seconds)
-    {
-        if (_held is null)
-        {
-            _held = CurrentPose();
-            _holdScrub = _held is not null;
-            PendingChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        if (_held is null)
-        {
-            ScrubTo(seconds);
-            return;
-        }
-
-        Pause();
-        double before = _clock.Time;
-        _clock.ScrubTo(seconds);
-
-        if (Math.Abs(before - _clock.Time) > 1e-12)
-        {
-            TimeChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        InvalidateVisual();
-    }
-
-    public void EndHoldScrub() => _holdScrub = false;
-
     /// <summary>지금 포즈의 값으로 키를 놓는다 — 시작값은 덤프(템플릿), 키 값은 모션의 재생 기준(relative/absolute)를 따른다.</summary>
     private void KeyNow(string node, ChannelKind kind, IReadOnlyList<Axis> axes)
     {
@@ -753,98 +543,6 @@ public sealed partial class ViewportView : Control
     }
 
     private void OnSelectionChanged(object? sender, EventArgs e) => InvalidateVisual();
-
-    public PlaybackMode Mode
-    {
-        get => _clock.Mode;
-        set
-        {
-            _clock.Mode = value;
-            RangeChanged?.Invoke(this, EventArgs.Empty);
-            InvalidateVisual();
-        }
-    }
-
-    /// <summary>1프레임 단위 재생 — 보이는 시각이 정수 프레임이다. 꺼지면 연속.</summary>
-    public bool PlayWholeFrames
-    {
-        get => _clock.WholeFrames;
-        set
-        {
-            _clock.WholeFrames = value;
-            RangeChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    public double Speed
-    {
-        get => _clock.Speed;
-        set
-        {
-            _clock.Speed = Math.Clamp(value, 0.05, 8);
-            RangeChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    public void SetRange(double start, double end)
-    {
-        _clock.SetRange(start, end);
-        RangeChanged?.Invoke(this, EventArgs.Empty);
-        InvalidateVisual();
-    }
-
-    public void ResetRange()
-    {
-        _clock.ResetRange();
-        RangeChanged?.Invoke(this, EventArgs.Empty);
-        InvalidateVisual();
-    }
-
-    /// <summary>다음 키 시각으로(`.`). 없으면 그대로.</summary>
-    public bool JumpToNextKey()
-    {
-        if (EditMotion is not { } motion)
-        {
-            return false;
-        }
-
-        float? next = KeyTimes.Next(_editor!.TimesFor(motion), EditTime);
-
-        if (next is null)
-        {
-            return false;
-        }
-
-        Pause();
-        ScrubTo(next.Value + (_clock.Time - EditTime));
-        return true;
-    }
-
-    /// <summary>이전 키 시각으로(`,`). 없으면 그대로.</summary>
-    public bool JumpToPreviousKey()
-    {
-        if (EditMotion is not { } motion)
-        {
-            return false;
-        }
-
-        float? previous = KeyTimes.Previous(_editor!.TimesFor(motion), EditTime);
-
-        if (previous is null)
-        {
-            return false;
-        }
-
-        Pause();
-        ScrubTo(previous.Value + (_clock.Time - EditTime));
-        return true;
-    }
-
-    public PlaybackClock Clock => _clock;
-
-    public double Time => _clock.Time;
-
-    public bool IsPlaying => _clock.IsPlaying;
 
     /// <summary>축을 그릴 노드. null이면 안 그린다.</summary>
     public string? SelectedNode
@@ -958,8 +656,7 @@ public sealed partial class ViewportView : Control
             _editor.Changed += OnEditorChanged;
         }
 
-        _clock.Stop();
-        _timer.Stop();
+        StopClock();
         SyncDuration();
         PickSelectedObject();
         RebuildTemplate();
@@ -997,6 +694,7 @@ public sealed partial class ViewportView : Control
     {
         CancelInteraction();
         _rig = rig;
+        _emojiFrame = null;
         _stage = rig is null ? null : BuiltinTuning.StageRig;
         PickSelectedObject();
         RebuildTemplate();
@@ -1083,167 +781,6 @@ public sealed partial class ViewportView : Control
         SelectedObjectId = pick.Id;
     }
 
-    private void SyncDuration()
-    {
-        if (EmojiLifeDuration() is { } life)
-        {
-            _clock.SetDuration(life);
-            RangeChanged?.Invoke(this, EventArgs.Empty);
-        }
-        else if (Motion is { } motion)
-        {
-            _clock.SetDuration(motion.Duration);
-            RangeChanged?.Invoke(this, EventArgs.Empty);
-        }
-        else if (_editor is not null && ShownClip is { } clip)
-        {
-            _clock.SetDuration(ClipTiming.DurationOf(_editor.Document, clip));
-            RangeChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    private void RebuildTemplate()
-    {
-        _trailMotion = null;
-        _template = null;
-        SceneAsset? scene = Scene;
-
-        if (_rig is null || scene is null)
-        {
-            return;
-        }
-
-        _template = ScenePreview.Build(_rig, scene, AspectOf, null, _depth, _focus, _stage);
-    }
-
-    // ── 시계 ──────────────────────────────────────────────────────────
-
-    public void Play()
-    {
-        _clock.Play();
-        _stopwatch.Restart();
-        _timer.Start();
-        PlayStateChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    public void Pause()
-    {
-        _clock.Pause();
-        _timer.Stop();
-        PlayStateChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>거꾸로 재생(마야 ◀).</summary>
-    public void PlayBackward()
-    {
-        _clock.PlayBackward();
-        _stopwatch.Restart();
-        _timer.Start();
-        PlayStateChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>처음부터 재생(Alt+`) — 범위 시작으로 간 뒤 재생. 이미 재생 중이면 처음으로 되감는다.</summary>
-    public void PlayFromStart()
-    {
-        Stop();
-        Play();
-    }
-
-    public void TogglePlay()
-    {
-        if (_clock.IsPlaying)
-        {
-            Pause();
-        }
-        else
-        {
-            Play();
-        }
-    }
-
-    public void Stop()
-    {
-        _clock.Stop();
-        _timer.Stop();
-        PlayStateChanged?.Invoke(this, EventArgs.Empty);
-        TimeChanged?.Invoke(this, EventArgs.Empty);
-        InvalidateVisual();
-    }
-
-    public void ScrubTo(double seconds)
-    {
-        double before = _clock.Time;
-        _clock.ScrubTo(seconds);
-
-        if (Math.Abs(before - _clock.Time) > 1e-12)
-        {
-            // 포즈 들고 스크럽 중(MMB)이면 든 포즈를 지키고, 보통 스크럽은 키 없는 포즈를 버린다(마야).
-            if (!_holdScrub)
-            {
-                DiscardPending();
-            }
-
-            TimeChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        InvalidateVisual();
-    }
-
-    /// <summary>시계를 손으로 민다 — 타이머 대신 테스트가 부른다.</summary>
-    public void Advance(double seconds)
-    {
-        if (_clock.Advance(seconds))
-        {
-            DiscardPending();
-            TimeChanged?.Invoke(this, EventArgs.Empty);
-            InvalidateVisual();
-        }
-
-        if (!_clock.IsPlaying)
-        {
-            _timer.Stop();
-            PlayStateChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    private void OnTick()
-    {
-        double elapsed = _stopwatch.Elapsed.TotalSeconds;
-        _stopwatch.Restart();
-        Advance(elapsed);
-    }
-
-    // ── 포즈 조회 (테스트·인스펙터) ───────────────────────────────────
-
-    internal void SetTangentPreview(TangentPreview? preview)
-    {
-        _previewCache?.SetPreview(preview);
-        _emojiCache = null;
-        _trailMotion = null;
-        InvalidateVisual();
-    }
-
-    public RectNodeTree? PoseAt(double seconds)
-    {
-        MotionAsset? motion = Motion;
-        if (_template is null)
-        {
-            return null;
-        }
-
-        if (_editor is not null && ShownClip is { } clip)
-        {
-            return ClipPreview.Pose(_template, _editor.Document, clip, seconds, IsClipTrackMuted, cache: _previewCache);
-        }
-
-        if (ComparisonPlay is { } play && motion != null && SelectedObject is { } actor)
-            return MotionPreview.Pose(_template, motion, seconds, play, keyPrefix: actor.Prefix, cache: _previewCache);
-
-        return motion is not null && SelectedObject is { } o && CanWear(o)
-            ? MotionPreview.Pose(_template, motion, seconds, new MotionPlay(motion.PreviewMode), _flags.IsMuted, o.Prefix, _previewCache)
-            : _template.Clone();
-    }
-
     /// <summary>지금 시각의 초상 사각형(루트 공간). 리그가 없으면 null.</summary>
     public Quad? CurrentPortraitQuad()
     {
@@ -1287,361 +824,6 @@ public sealed partial class ViewportView : Control
         double canvasY = (control.Y - stage.Y) / scale;
         var shot = new Vec2((float)(canvasX - _stageSize.X / 2), (float)(_stageSize.Y / 2 - canvasY));
         return CameraInTree ? shot : (shot - CameraPan) * (1f / CameraScale);
-    }
-
-    // ── 그리기 ────────────────────────────────────────────────────────
-
-    public override void Render(DrawingContext context)
-    {
-        context.FillRectangle(Background, new Rect(Bounds.Size));
-        Rect stage = StageRect;
-        context.FillRectangle(StageBrush, stage);
-        context.DrawRectangle(StagePen, stage);
-
-        MotionAsset? motion = Motion;
-
-        if (ShowGrid && !CleanPreview)
-        {
-            using (context.PushClip(stage))
-            {
-                DrawWorld(context, stage);
-            }
-        }
-
-        if (ShownEmoji is not null)
-        {
-            RenderEmoji(context, stage);
-            return;
-        }
-
-        if (_template is null)
-        {
-            DrawLabel(context, _rig is null ? "리그 덤프(rig-schemas.json)를 실으면 오브젝트가 선다." : "씬에 오브젝트가 없다 — 왼쪽 '씬'에서 추가한다.", new Point(stage.X + 10, stage.Y + 10));
-            return;
-        }
-
-        // 오브젝트는 무대 밖도 그대로 그리고, 카메라에 안 잡히는 바깥을 회색으로 덮어 가른다. 축·손잡이는 그 위에.
-        RectNodeTree pose = CurrentPose() ?? _template;
-        var guides = CleanPreview ? default : DrawGuides(context);
-        DrawObjects(context, pose);
-        DrawOutside(context, stage);
-        context.DrawRectangle(StagePen, stage);
-        if (CleanPreview) return;
-        DrawGuideLabels(context, guides);
-
-        if (ShownClip is { } shown)
-        {
-            // 고른 블록 안이면 그 캐릭터에 손잡이가 선다 — 클립 안에서 바로 포즈를 잡는다.
-            if (EditMotion is { } editing && ContextEntry is { } entry)
-            {
-                if (ShowHandles) DrawAxes(context, pose);
-                if (ShowHandles) DrawGizmo(context, pose);
-                DrawDragValues(context);
-                if (!ContextInHeader) DrawLabel(context, $"클립 {shown.Name} › {editing.Name} @ {entry.Block.At:0.###}s · {MotionModeLabel.Of(entry.Block.Mode)} — 이 블록의 모션에 키가 놓인다", new Point(stage.X + 8, stage.Y + 6));
-                return;
-            }
-
-            if (!ContextInHeader) DrawLabel(context, $"클립 {shown.Name} · {_clock.Duration:0.###}s · 출연 {shown.Roles.Count}", new Point(stage.X + 8, stage.Y + 6));
-            return;
-        }
-
-        if (ShowHandles) DrawAxes(context, pose);
-        if (ShowHandles) DrawGizmo(context, pose);
-        DrawDragValues(context);
-
-        if (ContextInHeader) return;
-        string objectLabel = SelectedObject is { } so ? $"{so.Id} ({so.Rig} · {so.Layer})" : "오브젝트 없음";
-        string motionLabel = motion is null
-            ? "모션 없음"
-            : $"{motion.Name} · {(motion.End == MotionEnd.Restore ? "restore — 끝에서 시작 상태로" : "commit — 마지막 키가 남는다")}"
-              + (SelectedObject is { } wearer && !CanWear(wearer) ? " · 이 오브젝트의 리그에는 안 맞는다" : "");
-        DrawLabel(context, $"{objectLabel} · {motionLabel}", new Point(stage.X + 8, stage.Y + 6));
-    }
-
-    /// <summary>무대 프레임 바깥(카메라가 안 잡는 곳)을 회색으로 덮는다 — 네 띠.</summary>
-    private void DrawOutside(DrawingContext context, Rect stage)
-    {
-        var bounds = new Rect(Bounds.Size);
-        double left = Math.Max(bounds.X, stage.X);
-        double right = Math.Min(bounds.Right, stage.Right);
-        double top = Math.Max(bounds.Y, stage.Y);
-        double bottom = Math.Min(bounds.Bottom, stage.Bottom);
-
-        if (right <= left || bottom <= top)
-        {
-            context.FillRectangle(OutsideBrush, bounds);
-            return;
-        }
-
-        context.FillRectangle(OutsideBrush, new Rect(bounds.X, bounds.Y, bounds.Width, top - bounds.Y));
-        context.FillRectangle(OutsideBrush, new Rect(bounds.X, bottom, bounds.Width, bounds.Bottom - bottom));
-        context.FillRectangle(OutsideBrush, new Rect(bounds.X, top, left - bounds.X, bottom - top));
-        context.FillRectangle(OutsideBrush, new Rect(right, top, bounds.Right - right, bottom - top));
-    }
-
-    /// <summary>월드 축·격자·무대 프레임 — 루트 공간(가운데 원점·y 위, px). 가는 선 1u(기준 폭/48), 굵은 선 5u.</summary>
-    private void DrawWorld(DrawingContext context, Rect stage)
-    {
-        double unit = _stageSize.X / 48.0;
-        double scale = stage.Width / _stageSize.X;
-        double unitPx = unit * scale;
-
-        if (unitPx >= 4)
-        {
-            Point origin = ToControl(Vec2.Zero);
-            int countX = (int)Math.Ceiling(_stageSize.X / 2 / unit) + 1;
-            int countY = (int)Math.Ceiling(_stageSize.Y / 2 / unit) + 1;
-
-            for (int i = -countX; i <= countX; i++)
-            {
-                double x = origin.X + i * unitPx;
-                context.DrawLine(i % 5 == 0 ? GridMajorPen : GridMinorPen, new Point(x, stage.Y), new Point(x, stage.Bottom));
-            }
-
-            for (int j = -countY; j <= countY; j++)
-            {
-                double y = origin.Y - j * unitPx;
-                context.DrawLine(j % 5 == 0 ? GridMajorPen : GridMinorPen, new Point(stage.X, y), new Point(stage.Right, y));
-            }
-
-            context.DrawLine(WorldXPen, new Point(stage.X, origin.Y), new Point(stage.Right, origin.Y));
-            context.DrawLine(WorldYPen, new Point(origin.X, stage.Y), new Point(origin.X, stage.Bottom));
-            context.DrawEllipse(null, new Pen(PivotBrush, 1), origin, 5, 5);
-            if (!ContextInHeader) DrawLabel(context, $"0,0 · 1u = {unit:0}px", new Point(origin.X + 6, origin.Y + 4));
-        }
-
-        context.DrawRectangle(StagePen, stage);
-    }
-
-    private void DrawObjects(DrawingContext context, RectNodeTree pose)
-    {
-        SceneAsset? scene = Scene;
-
-        if (scene is null)
-        {
-            return;
-        }
-
-        foreach (SceneObject o in scene.DrawOrder())
-        {
-            if (!o.Visible)
-            {
-                continue;
-            }
-
-            DrawObject(context, pose, o, selected: !CleanPreview && o.Id == _selectedObjectId);
-        }
-    }
-
-    private void DrawObject(DrawingContext context, RectNodeTree pose, SceneObject o, bool selected, IBrush? tint = null)
-    {
-        // 이모지를 보는 중의 인물 — 감췄으면 그리지 않는다.
-        bool emojiHost = _emojiHostId == o.Id;
-
-        if (emojiHost && !_emojiShowHost)
-        {
-            return;
-        }
-
-        string? imageKey = ScenePreview.ImageKeyOf(pose, o);
-
-        if (imageKey is null)
-        {
-            // 그림 노드가 없는 리그(배경 등): 루트 rect 윤곽과 이름.
-            string rootKey = ScenePreview.RootKeyOf(o);
-
-            if (!pose.Contains(rootKey))
-            {
-                return;
-            }
-
-            Quad root = PortraitLayout.RectQuad(pose, rootKey);
-            Point a = ToControl(root.BottomLeft);
-            Point b = ToControl(root.BottomRight);
-            Point c = ToControl(root.TopRight);
-            Point d = ToControl(root.TopLeft);
-            context.DrawGeometry(null, selected ? SelectedObjectPen : ObjectOutlinePen, new PolylineGeometry(new[] { a, b, c, d, a }, true));
-            if (!ContextInHeader) DrawLabel(context, $"{o.Id} ({o.Rig})", new Point(Math.Min(a.X, d.X) + 4, Math.Min(c.Y, d.Y) + 4));
-            return;
-        }
-
-        Quad quad = PortraitLayout.VisualQuad(pose, imageKey, AspectOf(o));
-        Point topLeft = ToControl(quad.TopLeft);
-        Point topRight = ToControl(quad.TopRight);
-        Point bottomLeft = ToControl(quad.BottomLeft);
-        Point bottomRight = ToControl(quad.BottomRight);
-        _portraits.TryGetValue(o.Id, out Bitmap? portrait);
-
-        // 왼쪽을 보는 인물로 보는 중이면 초상도 뒤집는다(런타임이 인물을 뒤집는 것 — 가로 배율 −1).
-        if (emojiHost && _emojiFacingLeft)
-        {
-            (topLeft, topRight) = (topRight, topLeft);
-            (bottomLeft, bottomRight) = (bottomRight, bottomLeft);
-        }
-
-        if (portrait is null && emojiHost)
-        {
-            // 초상이 없는 인물 — 이모지의 그리기가 실루엣으로 보인다(자리표시 상자는 이모지를 가린다).
-            return;
-        }
-
-        if (portrait is null)
-        {
-            var outline = new PolylineGeometry(new[] { topLeft, topRight, bottomRight, bottomLeft, topLeft }, true);
-            if (tint is null) context.DrawGeometry(null, PlaceholderPen, outline);
-
-            // 초상이 없다 — 빈 사각형만으로는 무엇이 캐릭터인지 모른다. 그 자리에 사람의 꼴(머리 · 몸)을 그려 둔다.
-            // 사각형의 (u, v)로 그리므로 모션(이동 · 회전 · 크기)을 그대로 따라간다.
-            Point At(double u, double v) => new(
-                topLeft.X + (topRight.X - topLeft.X) * u + (bottomLeft.X - topLeft.X) * v,
-                topLeft.Y + (topRight.Y - topLeft.Y) * u + (bottomLeft.Y - topLeft.Y) * v);
-
-            var head = new Point[24];
-
-            for (int i = 0; i < head.Length; i++)
-            {
-                double angle = Math.PI * 2 * i / head.Length;
-                head[i] = At(0.5 + Math.Cos(angle) * 0.2, 0.17 + Math.Sin(angle) * 0.13);
-            }
-
-            Point[] body = { At(0.42, 0.3), At(0.58, 0.3), At(0.86, 0.44), At(0.9, 1), At(0.1, 1), At(0.14, 0.44) };
-            context.DrawGeometry(tint ?? PlaceholderFill, null, new PolylineGeometry(head.Append(head[0]), true));
-            context.DrawGeometry(tint ?? PlaceholderFill, null, new PolylineGeometry(body.Append(body[0]), true));
-        }
-        else
-        {
-            // 이미지 로컬 (0,0)-(w,h) → 화면 사각형 네 점. 직교 투영 아래서 평면 사각형의 변환은 아핀이라 세 점이면 정확하다.
-            double w = portrait.PixelSize.Width;
-            double h = portrait.PixelSize.Height;
-            var matrix = new Matrix(
-                (topRight.X - topLeft.X) / w, (topRight.Y - topLeft.Y) / w,
-                (bottomLeft.X - topLeft.X) / h, (bottomLeft.Y - topLeft.Y) / h,
-                topLeft.X, topLeft.Y);
-
-            using (context.PushTransform(matrix))
-            {
-                var bounds = new Rect(0, 0, w, h);
-                if (tint is null) context.DrawImage(portrait, bounds);
-                else
-                {
-                    using (context.PushOpacityMask(new ImageBrush(portrait) { Stretch = Stretch.Fill }, bounds))
-                        context.FillRectangle(tint, bounds);
-                }
-            }
-        }
-
-        if (selected)
-        {
-            context.DrawGeometry(null, SelectedObjectPen, new PolylineGeometry(new[] { topLeft, topRight, bottomRight, bottomLeft, topLeft }, true));
-        }
-
-        if (tint is null && !ContextInHeader) DrawLabel(context, o.Id, new Point(Math.Min(topLeft.X, bottomLeft.X) + 4, Math.Min(topLeft.Y, topRight.Y) + 4));
-    }
-
-    private void DrawAxes(DrawingContext context, RectNodeTree pose)
-    {
-        if (SelectedKey is not { } key || !pose.Contains(key))
-        {
-            return;
-        }
-
-        (Vec2 origin, Vec2 xEnd, Vec2 yEnd) = PortraitLayout.Axes(pose, key, 80f);
-        Point o = ToControl(origin);
-        context.DrawLine(XAxisPen, o, ToControl(xEnd));
-        context.DrawLine(YAxisPen, o, ToControl(yEnd));
-        context.DrawEllipse(PivotBrush, null, o, 4, 4);
-        if (ShowNodeNames) DrawLabel(context, key, new Point(o.X + 6, o.Y + 6));
-    }
-
-    private void DrawGizmo(DrawingContext context, RectNodeTree pose)
-    {
-        if (SelectedKey is not { } gizmoKey || !pose.Contains(gizmoKey) || Manipulator == ManipulatorMode.Select)
-        {
-            return;
-        }
-
-        (Point center, Point xEnd, Point yEnd) = GizmoPoints(pose);
-
-        if (_pending.Count > 0)
-        {
-            context.DrawEllipse(null, PendingPen, center, GizmoArm + 8, GizmoArm + 8);
-        }
-
-        switch (Manipulator)
-        {
-            case ManipulatorMode.Move:
-                // 이동 = 화살표(마야). 가운데 네모는 자유 이동.
-                context.DrawLine(XAxisPen, center, xEnd);
-                context.DrawLine(YAxisPen, center, yEnd);
-                context.DrawGeometry(GizmoXBrush, null, ArrowHead(center, xEnd));
-                context.DrawGeometry(GizmoYBrush, null, ArrowHead(center, yEnd));
-                context.FillRectangle(GizmoCenterBrush, new Rect(center.X - 6, center.Y - 6, 12, 12));
-                break;
-            case ManipulatorMode.Scale:
-                // 배율 = 끝에 상자(마야). 가운데 상자는 양쪽 같이.
-                context.DrawLine(XAxisPen, center, xEnd);
-                context.DrawLine(YAxisPen, center, yEnd);
-                context.FillRectangle(GizmoXBrush, new Rect(xEnd.X - 5, xEnd.Y - 5, 10, 10));
-                context.FillRectangle(GizmoYBrush, new Rect(yEnd.X - 5, yEnd.Y - 5, 10, 10));
-                context.FillRectangle(GizmoCenterBrush, new Rect(center.X - 6, center.Y - 6, 12, 12));
-                break;
-            case ManipulatorMode.Rotate:
-                context.DrawEllipse(null, GizmoRingPen, center, GizmoArm, GizmoArm);
-                context.DrawEllipse(GizmoCenterBrush, null, center, 4, 4);
-                break;
-        }
-    }
-
-    /// <summary>팔 끝의 화살촉(삼각형) — 길이 14, 폭 10, 끝이 팔 끝에 온다.</summary>
-    private static PolylineGeometry ArrowHead(Point from, Point tip)
-    {
-        double dx = tip.X - from.X;
-        double dy = tip.Y - from.Y;
-        double length = Math.Sqrt(dx * dx + dy * dy);
-
-        if (length < 1e-6)
-        {
-            dx = 1;
-            dy = 0;
-            length = 1;
-        }
-
-        double ux = dx / length;
-        double uy = dy / length;
-        var back = new Point(tip.X - ux * 14, tip.Y - uy * 14);
-        var left = new Point(back.X - uy * 5, back.Y + ux * 5);
-        var right = new Point(back.X + uy * 5, back.Y - ux * 5);
-        return new PolylineGeometry(new[] { tip, left, right, tip }, true);
-    }
-
-    /// <summary>매니퓰레이터의 중심과 x·y 팔 끝(컨트롤 좌표, 팔 길이는 화면 고정). 팔 방향은 노드의 축, 중심은 <see cref="GizmoAnchor"/>.</summary>
-    private (Point Center, Point XEnd, Point YEnd) GizmoPoints(RectNodeTree pose)
-    {
-        (Vec2 origin, Vec2 xAxis, Vec2 yAxis) = PortraitLayout.Axes(pose, SelectedKey!, 100f);
-        Vec2 anchor = GizmoAnchor(pose, SelectedKey!);
-        Point center = ToControl(anchor);
-        return (center, Along(center, ToControl(anchor + (xAxis - origin))), Along(center, ToControl(anchor + (yAxis - origin))));
-    }
-
-    private static Point Along(Point from, Point towards)
-    {
-        double dx = towards.X - from.X;
-        double dy = towards.Y - from.Y;
-        double length = Math.Sqrt(dx * dx + dy * dy);
-
-        if (length < 1e-6)
-        {
-            return new Point(from.X + GizmoArm, from.Y);
-        }
-
-        return new Point(from.X + dx / length * GizmoArm, from.Y + dy / length * GizmoArm);
-    }
-
-    private void DrawLabel(DrawingContext context, string text, Point at)
-    {
-        if (CleanPreview) return;
-        var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 11, LabelBrush);
-        context.DrawText(formatted, at);
     }
 
     // ── 입력 ──────────────────────────────────────────────────────────
@@ -1791,16 +973,6 @@ public sealed partial class ViewportView : Control
         _dragStartState = pose.GetState(key);
         _dragPose = null;
         return true;
-    }
-
-    private void DrawDragValues(DrawingContext context)
-    {
-        if (_dragPose is not { } pose) return;
-        var (kind, axes) = ChangedAxes(_dragStartState, pose);
-        if (axes.Count == 0) return;
-        var values = axes.Select(axis =>
-            $"{axis} {PoseEdit.Component(kind, _dragStartState, axis):0.###} → {PoseEdit.Component(kind, pose, axis):0.###}");
-        EditorMarkers.DragLabel(context, new Rect(Bounds.Size), _dragPointer, string.Join(" · ", values));
     }
 
     private void DragManipulation(Point position)
@@ -2087,15 +1259,15 @@ public sealed partial class ViewportView : Control
                 break;
             case Key.End:
                 Pause();
-                ScrubTo(_clock.Duration);
+                ScrubTo(Clock.Duration);
                 break;
             case Key.Left:
                 Pause();
-                ScrubTo(_clock.Time - 1.0 / TimeSnap.FramesPerSecond);
+                ScrubTo(Time - 1.0 / TimeSnap.FramesPerSecond);
                 break;
             case Key.Right:
                 Pause();
-                ScrubTo(_clock.Time + 1.0 / TimeSnap.FramesPerSecond);
+                ScrubTo(Time + 1.0 / TimeSnap.FramesPerSecond);
                 break;
             case Key.OemPeriod:
                 JumpToNextKey();

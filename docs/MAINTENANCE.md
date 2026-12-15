@@ -42,7 +42,11 @@ dotnet run     --project src/Mt.App/Mt.App.csproj
 | 프리셋 모션 9종 | `Presets/MotionPresets.cs` |
 | 설정 파일 | `Settings/ToolSettings.cs` |
 | 셸 | `Mt.App/MainWindow.*.cs` — 맡은 일별 partial: `axaml.cs`(필드 · 화면 짜기 · 모션 목록과 인스펙터 · 명령) · `Mode`(작업 모드) · `Tools`(뷰포트 위 도구 띠) · `Shortcuts`(전역 단축키) · `Settings`(설정 · 창 배치 · 설정 창 · F1) · `Files` · `Document`(창 제목 · 저장하지 않은 것을 묻기 · 자동 저장본 되살리기) · `Scene`(하이어아키 · 씬 탭) · `ChannelBox` · `Outliner`(그래프 왼쪽 채널 목록) · `Problems`(문제 칸) |
-| 뷰포트(그리기·매니퓰레이터·키 없는 포즈·보기 이동) | `Mt.App/Views/ViewportView.cs` |
+| 뷰포트 바인딩·보기 이동·입력 | `Mt.App/Views/ViewportView.cs`, 이모지 조작은 `ViewportView.Emoji.cs` |
+| 재생 시계·편집 시각 | `ViewportView.Playback.cs` · `Mt.Authoring/Model/ClipAsset.cs`의 `ClipTiming` |
+| 모션·클립 포즈 | `ViewportView.Pose.cs` · 미확정 축의 이력은 `ViewportView.Pending.cs` |
+| 이모지 포즈·변환 캐시 | `ViewportView.EmojiPose.cs` · `Mt.Authoring/Preview/MotionPreviewCache.cs` |
+| 무대 그리기·잔상·궤적 | `ViewportView.Render.cs` · `ViewportView.Guides.cs` |
 | 그래프 표시·바인딩·키보드 | `Mt.Graph.Avalonia/GraphEditorView.cs` |
 | 그래프 포인터 입력·확정 | `GraphEditorView.Pointer.cs`에서 버튼과 도구에 따라 동작을 고른다. 포인터 캡처와 해제는 `PointerDrag.cs`가 맡는다. |
 | 그래프에서 키·핸들·곡선 찾기 | `GraphEditorView.HitTest.cs`에서 보이는 곡선과 잠금 상태를 검사한다. |
@@ -62,6 +66,20 @@ dotnet run     --project src/Mt.App/Mt.App.csproj
 
 ```sh
 dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~GraphEditorViewTests|FullyQualifiedName~InteractionStabilityTests'
+```
+
+### 뷰포트의 시각과 포즈를 고칠 때
+
+- 모션과 클립은 `PlaybackClock` 하나를 사용한다. 클립에서 `Time`은 무대 시각이고 `EditTime`은 고른 블록의 현재 회차 안에서 키를 놓을 시각이다. `ClipTiming.CycleStart`가 포즈 합성과 눈금의 기준을 정한다. `CycleAt`은 반복 경계에서 앞 회차의 마지막 키를 편집 대상으로 둔다.
+- `PoseAt(seconds)`는 그 시각의 씬을 평가한다. `CurrentPose()`는 들고 있는 포즈가 있으면 그것을 사용하고, 평소에는 평가한 씬 위에 미확정 축과 드래그를 순서대로 적용한다. 잔상과 궤적은 `PoseAt`을 사용한다.
+- 이모지 수명 보기에서는 `LifeMoment`로 현재 구간과 프레임을 구한다. `EmojiTimelineTime`은 구간의 시작 프레임을 더해 그래프와 도프 시트가 읽을 초로 바꾼다. `EmojiNow`가 정한 인물과 포즈를 함께 그린다.
+- 변환 캐시는 뷰포트마다 따로 둔다. 편집·복원 중에는 변경 번호가 같아도 이전 변환을 재사용하지 않는다. 탄젠트 미리보기 교체·해제 시 임시 변환을 비운다.
+
+아래 명령은 900×600에서 모션과 포즈 유지, 반복 클립과 뮤트, 이모지 타임라인과 수명 구간을 PNG 9장으로 남긴다. 같은 환경에서 변경 전후 결과를 비교한다. 경로를 생략하면 상태 검사만 실행한다.
+
+```sh
+MT_RENDER_DIR="$PWD/viewport-shots" dotnet test tests/Mt.App.Tests -c Release --filter FullyQualifiedName~ViewportEvaluationTests
+dotnet test tests/Mt.Authoring.Tests -c Release --filter FullyQualifiedName~ClipPreviewTests
 ```
 
 ## 3. 깨면 안 되는 불변식
