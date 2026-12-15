@@ -197,7 +197,7 @@ public sealed partial class EditingUxTests
         Assert.Equal(original, Times());
         editor.Redo();
         Assert.Contains(7f / 30, Times());
-        editor.BeginGesture(MotionChangeKind.Keys);
+        editor.BeginSnapshotGesture(MotionChangeKind.Keys);
         Body.Resolve(w.Graph.Motion!)!.Keys[1].T = .3f;
         editor.GestureChanged();
         Assert.Contains(.3f, Times());

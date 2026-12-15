@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Mt.Authoring.Graph;
 using Mt.Authoring.Model;
 
@@ -6,7 +7,39 @@ namespace Mt.Authoring.Editing;
 public sealed partial class MotionEditor
 {
     // 문서 변경이 없는 칸은 미확정 포즈만 바꾼다. 저장 상태는 그대로다.
-    private sealed record ExternalEdit(Action Undo, Action Redo, bool SelectionOnly = false);
+    private abstract record ExternalEdit(bool SelectionOnly)
+    {
+        public abstract void Apply(MotionEditor editor, bool undo);
+    }
+
+    private sealed record CallbackEdit(Action Undo, Action Redo, bool Selection = false) : ExternalEdit(Selection)
+    {
+        public override void Apply(MotionEditor editor, bool undo) => (undo ? Undo : Redo)();
+    }
+
+    private sealed record ValueEdit<T>(object Address, T Before, T After, bool Selection) : ExternalEdit(Selection)
+    {
+        public override void Apply(MotionEditor editor, bool undo)
+        {
+            if (editor._bindings.TryGetValue(Address, out var weak) && weak.TryGetTarget(out var target))
+                ((HistoryBinding<T>)target).Restore(editor, undo ? Before : After);
+        }
+    }
+
+    // 주소의 수명은 뷰 또는 해당 이력 칸까지다. 닫힌 뷰를 편집기가 붙들지 않는다.
+    private readonly ConditionalWeakTable<object, WeakReference<object>> _bindings = new();
+    public object DocumentGeneration { get; private set; } = new();
+    object IGraphValueHistory.Identity(object asset) => TokenOf(asset);
+
+    void IGraphValueHistory.RecordState<T>(HistoryBinding<T> binding, T before, T after, bool selectionOnly)
+    {
+        if (IsRestoring) return;
+        _bindings.GetValue(binding.Address, _ => new WeakReference<object>(binding));
+        var side = new ValueEdit<T>(binding.Address, before, after, selectionOnly);
+        if (_edit is not null) _edit.Sides.Add(side);
+        else if (!selectionOnly) RecordCommit(null, [side]);
+    }
+
     private sealed record HistoryEntry(HistoryChange? Change, long Expected, long State, IReadOnlyList<ExternalEdit> Sides);
 
     // 가장 바깥 작업이 복원 범위를 결정한다. 첫 쓰기 이후에 범위를 넓힐 수 없다.
@@ -63,8 +96,7 @@ public sealed partial class MotionEditor
             {
                 for (; applied < entry.Sides.Count; applied++)
                 {
-                    if (undo) entry.Sides[^(applied + 1)].Undo();
-                    else entry.Sides[applied].Redo();
+                    entry.Sides[undo ? entry.Sides.Count - 1 - applied : applied].Apply(this, undo);
                 }
             }
             catch
@@ -73,8 +105,7 @@ public sealed partial class MotionEditor
                 else inverse?.Apply(this);
                 while (applied > 0)
                 {
-                    if (undo) entry.Sides[^applied].Redo();
-                    else entry.Sides[applied - 1].Undo();
+                    entry.Sides[undo ? entry.Sides.Count - applied : applied - 1].Apply(this, !undo);
                     applied--;
                 }
                 throw;
@@ -87,7 +118,7 @@ public sealed partial class MotionEditor
                 _committed = entry.Change as Snapshot;
                 StateId = entry.State;
                 Revision++;
-                Notify(MotionChangeKind.Structure);
+                Notify(MotionChangeKind.Structure, inverse);
             }
         }
         finally { IsRestoring = false; }
@@ -107,6 +138,8 @@ public sealed partial class MotionEditor
         document.EnsureDefaultScene();
         Document = document;
         _committed = null;
+        DocumentGeneration = new();
+        _bindings.Clear();
         _tokens.Clear();
         _undo.Clear();
         _redo.Clear();
@@ -122,7 +155,7 @@ public sealed partial class MotionEditor
         ArgumentNullException.ThrowIfNull(redo);
         if (IsRestoring) return;
 
-        var side = new ExternalEdit(undo, redo);
+        var side = new CallbackEdit(undo, redo);
         if (_edit is not null) _edit.Sides.Add(side);
         else RecordCommit(null, new[] { side });
     }
@@ -131,11 +164,11 @@ public sealed partial class MotionEditor
     {
         // 같은 값을 제자리에 붙여넣고 선택만 바뀌었다면 다시 실행 분기를 보존한다.
         if (!IsRestoring && _edit is { } edit)
-            edit.Sides.Add(new ExternalEdit(undo, redo, SelectionOnly: true));
+            edit.Sides.Add(new CallbackEdit(undo, redo, Selection: true));
     }
 
-    /// <summary>중첩된 명령은 바깥 조작의 스냅샷과 이력을 공유한다.</summary>
-    public void Batch(MotionChangeKind kind, Action change) => RunBatch(kind, change, EditScope.Document);
+    // 이전 문서 복원과 비교하는 검사 전용. 앱과 CLI는 이 경로를 호출할 수 없다.
+    internal void SnapshotBatch(MotionChangeKind kind, Action change) => RunBatch(kind, change, EditScope.Document);
 
     /// <summary>편집기 명령으로만 이루어진 자산·설정·키 변경을 한 조작으로 묶는다.</summary>
     public void AssetBatch(MotionChangeKind kind, Action change) => RunBatch(kind, change, EditScope.Assets);
@@ -174,7 +207,7 @@ public sealed partial class MotionEditor
         Commit();
     }
 
-    private void Begin(MotionChangeKind kind, bool gesture, EditScope scope = EditScope.Document)
+    private void Begin(MotionChangeKind kind, bool gesture, EditScope scope)
     {
         if (_edit is not null || IsRestoring)
             throw new InvalidOperationException("편집 중에 다른 조작을 시작할 수 없습니다.");
@@ -184,14 +217,16 @@ public sealed partial class MotionEditor
 
     public void BeginKeyGesture() => Begin(MotionChangeKind.Keys, gesture: true, EditScope.Keys);
 
-    public void BeginGesture(MotionChangeKind kind) => Begin(kind, gesture: true);
+    public void BeginGesture(MotionChangeKind kind) => Begin(kind, gesture: true, EditScope.Assets);
+
+    internal void BeginSnapshotGesture(MotionChangeKind kind) => Begin(kind, gesture: true, EditScope.Document);
 
     /// <summary>드래그 중의 화면만 갱신한다. 이력과 Revision은 놓을 때 한 번 바뀐다.</summary>
     public void GestureChanged()
     {
         if (_edit is not { Gesture: true } edit) return;
         if (edit.Keys is { } keys) keys.Normalize();
-        else StepAlwaysSteppedChannels();
+        else if (edit.Before is not null) StepAlwaysSteppedChannels();
         edit.Previewed = true;
         Notify(edit.Kind);
     }
@@ -217,7 +252,7 @@ public sealed partial class MotionEditor
             else if (edit.Assets is { } assets) assets.Rollback();
             else Restore(edit.Before!);
             _committed = null;
-            for (int i = edit.Sides.Count - 1; i >= 0; i--) edit.Sides[i].Undo();
+            for (int i = edit.Sides.Count - 1; i >= 0; i--) edit.Sides[i].Apply(this, true);
             Notify(MotionChangeKind.Structure);
         }
         finally { IsRestoring = false; }
@@ -246,7 +281,7 @@ public sealed partial class MotionEditor
         _edit = null;
         if (inverse is not null || edit.Sides.Exists(s => !s.SelectionOnly))
             RecordCommit(inverse, edit.Sides);
-        if (inverse is not null || edit.Previewed) Notify(edit.Kind);
+        if (inverse is not null || edit.Previewed) Notify(edit.Kind, inverse);
     }
 
     private Snapshot? FinishSnapshot(Snapshot before)
@@ -274,9 +309,10 @@ public sealed partial class MotionEditor
         _redo.Clear();
     }
 
-    private void Notify(MotionChangeKind kind)
+    private void Notify(MotionChangeKind kind, HistoryChange? change = null)
     {
-        Changed?.Invoke(this, new MotionChangedEventArgs(kind));
-        _graphChanged?.Invoke(this, EventArgs.Empty);
+        var args = Invalidate(kind, change);
+        Changed?.Invoke(this, args);
+        _graphChanged?.Invoke(this, args);
     }
 }

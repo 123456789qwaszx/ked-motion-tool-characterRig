@@ -41,3 +41,28 @@ public interface IGraphEditorWithHistory : IGraphEditor
     /// <summary>문서 변경에 따르는 선택 복원. 기존 호스트는 외부 상태와 같은 방식으로 기록한다.</summary>
     void RecordSelection(Action undo, Action redo) => RecordExternal(undo, redo);
 }
+
+/// <summary>뷰가 소유하는 복원 통로. 이력에는 주소와 전후 값만 남긴다.</summary>
+public sealed class HistoryBinding<T>(Action<IGraphValueHistory, T> restore)
+{
+    public object Address { get; } = new();
+    public void Restore(IGraphValueHistory editor, T value) => restore(editor, value);
+}
+
+/// <summary>문서와 자산의 세션 식별자 및 값 기반 복원을 제공하는 호스트.</summary>
+public interface IGraphValueHistory : IGraphEditorWithHistory
+{
+    object DocumentGeneration { get; }
+    object Identity(object asset);
+    void RecordState<T>(HistoryBinding<T> binding, T before, T after, bool selectionOnly = false);
+}
+
+public readonly record struct CurveUpdate(string Motion, CurveRef Curve, bool TimesChanged, bool StructureChanged);
+
+/// <summary>축 목록이 없는 알림은 범위가 알려지지 않았으므로 전체를 다시 읽는다.</summary>
+public class GraphChangeEventArgs(IReadOnlyList<CurveUpdate>? updates) : EventArgs
+{
+    public IReadOnlyList<CurveUpdate>? Updates { get; } = updates;
+    public bool Affects(string? name) => Updates is null || Updates.Any(u => u.Motion == name);
+    public bool ChangesRows(string? name) => Updates is null || Updates.Any(u => u.Motion == name && u.StructureChanged);
+}

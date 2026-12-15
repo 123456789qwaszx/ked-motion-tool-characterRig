@@ -8,10 +8,11 @@ public sealed partial class MotionEditor
     // 이모지의 키 이력은 타임라인을 가리킨다. 채널은 부모 모션의 식별자와 목록 위치로 찾는다.
     private static object IdentityOf(object asset) => asset is EmojiAsset emoji ? emoji.Timeline : asset;
 
-    private sealed record AssetSlot(int Index, AssetToken? Token, byte[] Bytes)
+    private sealed record AssetSlot(int Index, AssetToken? Token, AssetToken[] ChildTokens, byte[] Bytes)
     {
         public static AssetSlot Read<T>(MotionEditor editor, int index, T item) where T : class
-            => new(index, item is ChannelAsset ? null : editor.TokenOf(IdentityOf(item)), MotionDocumentJson.Pack(item));
+            => new(index, item is ChannelAsset ? null : editor.TokenOf(IdentityOf(item)),
+                Children(item).Select(editor.TokenOf).ToArray(), MotionDocumentJson.Pack(item));
 
         public T Materialize<T>(MotionEditor editor) where T : class
         {
@@ -23,6 +24,8 @@ public sealed partial class MotionEditor
         public void Bind(MotionEditor editor, object item)
         {
             if (Token is not null) editor._tokens.AddOrUpdate(IdentityOf(item), Token);
+            int index = 0;
+            foreach (var child in Children(item)) editor._tokens.AddOrUpdate(child, ChildTokens[index++]);
         }
 
         public bool SameValue(AssetSlot slot) => Index == slot.Index && Bytes.AsSpan().SequenceEqual(slot.Bytes);
@@ -39,7 +42,7 @@ public sealed partial class MotionEditor
             foreach (var slot in Remove)
             {
                 var actual = AssetSlot.Read(editor, slot.Index, list[slot.Index]);
-                if (actual.Token != slot.Token || !actual.SameValue(slot))
+                if (actual.Token != slot.Token || !actual.ChildTokens.AsSpan().SequenceEqual(slot.ChildTokens) || !actual.SameValue(slot))
                     throw new InvalidOperationException("복원할 자산의 위치나 내용이 바뀌었습니다.");
             }
 

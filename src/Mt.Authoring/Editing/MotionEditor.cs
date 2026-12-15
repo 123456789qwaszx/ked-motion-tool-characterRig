@@ -8,14 +8,14 @@ namespace Mt.Authoring.Editing;
 /// 문서를 바꾸는 유일한 통로.
 ///
 /// 화면들은 서로 이야기하지 않는다 — 전부 여기에 의도를 전달하고 <see cref="Changed"/>를 듣고 다시 그린다.
-/// 길이와 키는 변경 값, 구조 편집은 영향받은 자산만 기록한다. 임의 쓰기가 가능한 Batch는 문서 스냅샷을 쓴다.
+/// 길이와 키는 변경 값, 구조 편집은 영향받은 자산만 기록한다. 여러 명령은 KeyBatch 또는 AssetBatch로 묶는다.
 /// 같은 이력에서 사용자 조작 하나를 한 칸으로 다룬다.
 ///
 /// 명령은 모델을 고치되 **규칙을 강제하지 않는다** — 키를 길이 밖에 두거나 relative 첫 키를 0 아닌 값으로 두는 것은
 /// 편집 중 자연스러운 중간 상태다. 어긋남은 <c>MotionValidator</c>가 계속 알리고, 내보내기만 막는다.
 /// 단 하나, 키 목록의 시각 오름차순은 편집기가 지킨다(그래프가 그것을 전제한다).
 /// </summary>
-public sealed partial class MotionEditor : IGraphEditorWithHistory
+public sealed partial class MotionEditor : IGraphValueHistory
 {
     private const int MaxHistory = 200;
 
@@ -961,9 +961,9 @@ public enum MotionChangeKind
     Emoji,
 }
 
-public sealed class MotionChangedEventArgs : EventArgs
+public sealed class MotionChangedEventArgs : GraphChangeEventArgs
 {
-    public MotionChangedEventArgs(MotionChangeKind kind)
+    public MotionChangedEventArgs(MotionChangeKind kind, IReadOnlyList<CurveUpdate>? updates = null) : base(updates)
     {
         Kind = kind;
     }

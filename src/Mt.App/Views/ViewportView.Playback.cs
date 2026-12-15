@@ -185,6 +185,7 @@ public sealed partial class ViewportView
     {
         if (_held is null)
         {
+            _pendingTarget = CurrentTarget();
             _held = CurrentPose();
             _holdScrub = _held is not null;
             PendingChanged?.Invoke(this, EventArgs.Empty);

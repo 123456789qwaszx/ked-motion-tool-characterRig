@@ -11,6 +11,8 @@ public sealed partial class ViewportView
     // 씬 전체의 시작 상태(오브젝트마다 슬롯 접두사). 모션은 선택 오브젝트에만 얹는다.
     private RectNodeTree? _template;
 
+    internal int TemplateBuildCount { get; private set; }
+
     private void RebuildTemplate()
     {
         _trailMotion = null;
@@ -22,6 +24,7 @@ public sealed partial class ViewportView
             return;
         }
 
+        TemplateBuildCount++;
         _template = ScenePreview.Build(_rig, scene, AspectOf, null, _depth, _focus, _stage);
     }
 

@@ -35,7 +35,11 @@ public sealed partial class MotionEditor
     }
 
     // 이름 변경과 문서 복원을 넘어 같은 자산을 찾되, 이력이 모델 자체를 붙잡지는 않는다.
-    private sealed class AssetToken { }
+    private sealed class AssetToken
+    {
+        public long Content;
+        public long Times;
+    }
     private readonly ConditionalWeakTable<object, AssetToken> _tokens = new();
     private AssetToken TokenOf(object asset) => _tokens.GetValue(asset, static _ => new AssetToken());
 
@@ -55,7 +59,15 @@ public sealed partial class MotionEditor
     internal (int Writes, int Reads) SnapshotIo => (SnapshotCount, _restoreCount);
 
     private static IEnumerable<object> Identities(MotionDocument doc)
-        => doc.AllMotions.Cast<object>().Concat(doc.Scenes).Concat(doc.Clips);
+        => doc.AllMotions.Cast<object>().Concat(doc.Scenes).Concat(doc.Clips)
+            .Concat(doc.Scenes.SelectMany(Children)).Concat(doc.Clips.SelectMany(Children));
+
+    private static IEnumerable<object> Children(object owner) => owner switch
+    {
+        ClipAsset clip => clip.Tracks.SelectMany(t => t.Blocks),
+        SceneAsset scene => scene.Objects,
+        _ => [],
+    };
 
     private Snapshot Capture()
     {
@@ -99,12 +111,12 @@ public sealed partial class MotionEditor
         }
     }
 
-    // 단독 명령만 이 길로 온다. 바깥 Batch나 제스처가 있으면 그 작업이 복원을 책임진다.
+    // 단독 명령만 이 길로 온다. 바깥 묶음이나 제스처가 있으면 그 작업이 복원을 책임진다.
     private void CommitLocal(HistoryChange inverse, MotionChangeKind kind)
     {
         _committed = null;
         RecordCommit(inverse, Array.Empty<ExternalEdit>());
-        Notify(kind);
+        Notify(kind, inverse);
     }
 
     private void ChangeDuration(MotionAsset motion, float seconds)

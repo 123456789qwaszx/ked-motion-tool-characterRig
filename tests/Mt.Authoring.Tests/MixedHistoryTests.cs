@@ -116,7 +116,7 @@ public sealed class MixedHistoryTests
         e.SetKeyValues("nod", [new KeyRef(Y, 1)], _ => 42);
         long state = e.StateId;
         var motions = e.Document.Motions;
-        e.Batch(MotionChangeKind.Structure, () => motions[0] = MotionTransforms.Copy(motions[0]));
+        e.SnapshotBatch(MotionChangeKind.Structure, () => motions[0] = MotionTransforms.Copy(motions[0]));
         Assert.Equal(state, e.StateId);
         var original = motions[0];
         motions[0] = MotionTransforms.Copy(original);
@@ -199,7 +199,7 @@ public sealed class MixedHistoryTests
         var e = Create();
         e.SetDuration("nod", 2);
         var state = e.StateId;
-        void Edit() => e.Batch(MotionChangeKind.Keys, () =>
+        void Edit() => e.AssetBatch(MotionChangeKind.Keys, () =>
         {
             e.SetDuration("nod", 4);
             e.SetKeys("nod", Y.Node, Y.Kind, Y.Axis, []);
@@ -208,7 +208,7 @@ public sealed class MixedHistoryTests
         Edit();
         e.GestureChanged();
         e.CancelGesture();
-        Assert.Throws<InvalidOperationException>(() => e.Batch(MotionChangeKind.Keys, () =>
+        Assert.Throws<InvalidOperationException>(() => e.AssetBatch(MotionChangeKind.Keys, () =>
         {
             Edit();
             throw new InvalidOperationException();

@@ -120,7 +120,7 @@ public sealed class AssetHistoryTests
         var untouched = doc.Find("bow");
         var original = Read(e);
         var reference = Create();
-        reference.Batch(MotionChangeKind.Document, () => Commands[operation](reference));
+        reference.SnapshotBatch(MotionChangeKind.Document, () => Commands[operation](reference));
         Commands[operation](e);
         var final = Read(e);
         Assert.NotEqual(original, final);
@@ -143,7 +143,7 @@ public sealed class AssetHistoryTests
     public void AllEditingCommandsHaveADifferentialCase()
     {
         string[] lifecycle = [nameof(MotionEditor.Undo), nameof(MotionEditor.Redo), nameof(MotionEditor.Replace),
-            nameof(MotionEditor.RecordExternal), nameof(MotionEditor.Batch), nameof(MotionEditor.KeyBatch),
+            nameof(MotionEditor.RecordExternal), nameof(MotionEditor.KeyBatch),
             nameof(MotionEditor.AssetBatch), nameof(MotionEditor.BeginGesture), nameof(MotionEditor.BeginKeyGesture),
             nameof(MotionEditor.GestureChanged), nameof(MotionEditor.CancelGesture), nameof(MotionEditor.EndGesture),
             nameof(MotionEditor.TimesFor), nameof(MotionEditor.NextObjectId)];
@@ -195,7 +195,7 @@ public sealed class AssetHistoryTests
         e.AddKey("solo", Node, Position, Axis.Y, Fixtures.Key(.3f, -27));
         steps.Add(ReadAll());
         Assert.Equal((0, 0), e.SnapshotIo);
-        e.Batch(MotionChangeKind.Document, () => e.SetBaseResolution("base.json"));
+        e.SnapshotBatch(MotionChangeKind.Document, () => e.SetBaseResolution("base.json"));
         steps.Add(ReadAll());
         e.RemoveEmoji("moon");
         steps.Add(ReadAll());

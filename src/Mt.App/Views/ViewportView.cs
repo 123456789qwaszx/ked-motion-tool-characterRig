@@ -737,8 +737,11 @@ public sealed partial class ViewportView : Control
 
     private void OnEditorChanged(object? sender, MotionChangedEventArgs e)
     {
+        if (!e.Affects(_motionName) && !(ShownClip is { } clip &&
+            clip.Tracks.Any(t => t.Blocks.Any(b => e.Affects(b.Motion))))) return;
         CancelInteraction();
         _trailMotion = null;
+        if (HasPending && _pendingTarget != CurrentTarget()) ClearPending();
         double before = Time;
         SyncDuration();
 

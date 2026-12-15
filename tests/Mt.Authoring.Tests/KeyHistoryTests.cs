@@ -51,7 +51,7 @@ public sealed class KeyHistoryTests
         var baseline = Create();
         var original = Read(e);
         var doc = e.Document;
-        baseline.Batch(MotionChangeKind.Keys, () => Commands[command](baseline));
+        baseline.SnapshotBatch(MotionChangeKind.Keys, () => Commands[command](baseline));
         Commands[command](e);
         string expected = Read(baseline);
         Assert.NotEqual(original, expected);

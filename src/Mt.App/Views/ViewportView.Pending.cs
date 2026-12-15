@@ -53,23 +53,47 @@ public sealed partial class ViewportView
         InvalidateVisual();
     }
 
-    // ── 키 없는 포즈의 이력 ────────────────────────────────────────────
-    //
-    // 키 없는 포즈(_overrides·_pending·_held)는 문서 밖이라 스냅샷에 없다. 그래서 조작의 경계(드래그 끝·값 확정·S·Esc·스크럽·선택 변경·재생)마다
-    // 앞뒤 상태를 재어 편집기 이력에 손(RecordExternal)으로 올린다 — 문서 조작과 한 줄에서 실제 순서대로 되돌아가고, S로 키한 것을 되돌리면
-    // 키 확정 직전의 포즈로 돌아온다(키 칸에 손이 붙는다). 저장 파일·산출물에는 아무것도 안 들어간다. 복원 중의 반응은 편집기가 거른다.
+    internal ClipBlock? ActiveBlock => ContextEntry?.Block;
+    private HistoryBinding<PendingSnapshot>? _pendingBinding;
+    private PoseTarget? _pendingTarget;
+
+    private readonly record struct PoseTarget(object Generation, object? Motion, object? Clip, object? Block, object? Actor, string Prefix);
+    private PoseTarget? CurrentTarget()
+    {
+        if (_editor is not IGraphValueHistory editor) return null;
+        object? Id(object? value) => value is null ? null : editor.Identity(value);
+        var motion = ActiveBlock is { } block ? editor.FindMotion(block.Motion) : Motion;
+        return new(editor.DocumentGeneration, Id(motion), Id(ShownClip), Id(ActiveBlock), Id(ContextActor ?? SelectedObject), Prefix);
+    }
+
+    // MMB로 든 트리는 화면에서 계속 바뀔 수 있으므로 노드 값만 남기고 매번 새로 조립한다.
+    private readonly record struct HeldNode(string Key, string? Parent, RectNodeState State);
+    private sealed record HeldPose(RectSpace Space, HeldNode[] Nodes)
+    {
+        public static HeldPose? Read(RectNodeTree? tree) => tree is null ? null :
+            new(tree.RootSpace, tree.Keys.Select(k => new HeldNode(k, tree.GetParentKey(k), tree.GetState(k))).ToArray());
+
+        public RectNodeTree Create()
+        {
+            var tree = new RectNodeTree(Space);
+            foreach (var node in Nodes) tree.Add(node.Key, node.Parent, node.State);
+            return tree;
+        }
+    }
 
     private sealed record PendingSnapshot(
+        PoseTarget? Target,
         IReadOnlyDictionary<string, RectNodeState> Overrides,
         IReadOnlyDictionary<(string Node, ChannelKind Kind), IReadOnlyList<Axis>> Pending,
-        RectNodeTree? Held,
+        HeldPose? Held,
         bool HoldScrub);
 
     private PendingSnapshot CapturePending()
         => new(
+            CurrentTarget(),
             new Dictionary<string, RectNodeState>(_overrides),
             _pending.ToDictionary(p => p.Key, p => (IReadOnlyList<Axis>)p.Value.ToList()),
-            _held,
+            HeldPose.Read(_held),
             _holdScrub);
 
     private void ApplyPending(PendingSnapshot snapshot)
@@ -88,7 +112,8 @@ public sealed partial class ViewportView
             _pending[key] = new HashSet<Axis>(axes);
         }
 
-        _held = snapshot.Held;
+        _held = snapshot.Held?.Create();
+        _pendingTarget = snapshot.Target;
         _holdScrub = snapshot.HoldScrub;
         PendingChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
@@ -96,7 +121,8 @@ public sealed partial class ViewportView
 
     private static bool SamePending(PendingSnapshot a, PendingSnapshot b)
     {
-        if (!ReferenceEquals(a.Held, b.Held) || a.HoldScrub != b.HoldScrub || a.Overrides.Count != b.Overrides.Count || a.Pending.Count != b.Pending.Count)
+        if ((a.Held is null) != (b.Held is null)
+            || (a.Held is not null && (!a.Held.Space.Equals(b.Held!.Space) || !a.Held.Nodes.AsSpan().SequenceEqual(b.Held.Nodes))) || a.HoldScrub != b.HoldScrub || a.Overrides.Count != b.Overrides.Count || a.Pending.Count != b.Pending.Count)
         {
             return false;
         }
@@ -135,15 +161,14 @@ public sealed partial class ViewportView
             return;
         }
 
-        var owner = _editor;
-        var target = (_motionName, _clipName, _contextBlock, Prefix);
-        void Restore(PendingSnapshot snapshot)
-        {
-            if (ReferenceEquals(owner, _editor) && target == (_motionName, _clipName, _contextBlock, Prefix))
-                ApplyPending(snapshot);
-        }
+        if (before.Target != after.Target) return;
+        _pendingTarget = after.Target;
+        ((IGraphValueHistory)_editor).RecordState(_pendingBinding ??= new(RestorePending), before, after);
+    }
 
-        owner.RecordExternal(() => Restore(before), () => Restore(after));
+    private void RestorePending(IGraphValueHistory editor, PendingSnapshot value)
+    {
+        if (ReferenceEquals(editor, _editor) && CurrentTarget() == value.Target) ApplyPending(value);
     }
 
     private void WithPendingHistory(Action operation)

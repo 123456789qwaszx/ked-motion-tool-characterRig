@@ -11,7 +11,7 @@ public class HistoryStabilityTests
     {
         var editor = new MotionEditor(new MotionDocument());
         int pose = 0;
-        Assert.Throws<InvalidOperationException>(() => editor.Batch(MotionChangeKind.Keys, () =>
+        Assert.Throws<InvalidOperationException>(() => editor.AssetBatch(MotionChangeKind.Keys, () =>
         {
             editor.AddMotion("a", "character", 1);
             pose = 1;
@@ -32,7 +32,7 @@ public class HistoryStabilityTests
         var editor = new MotionEditor(new MotionDocument());
         bool fail = true;
         int pose = 1;
-        editor.Batch(MotionChangeKind.Keys, () =>
+        editor.AssetBatch(MotionChangeKind.Keys, () =>
         {
             editor.AddMotion("a", "character", 1);
             editor.RecordExternal(() => { if (fail) throw new InvalidOperationException(); }, () => { });

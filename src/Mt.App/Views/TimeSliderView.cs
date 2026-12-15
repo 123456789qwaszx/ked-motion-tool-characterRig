@@ -271,7 +271,7 @@ public sealed class TimeSliderView : Control
             return false;
         }
 
-        _editor.RemoveKeys(_motionName, KeysInScope());
+        _selection.Delete(_editor, _motionName, () => Motion, KeysInScope());
         return true;
     }
 
@@ -284,7 +284,7 @@ public sealed class TimeSliderView : Control
             return false;
         }
 
-        _editor.RemoveKeys(_motionName, keys);
+        _selection.Delete(_editor, _motionName, () => Motion, keys);
         return true;
     }
 
@@ -319,7 +319,26 @@ public sealed class TimeSliderView : Control
             return false;
         }
 
-        return _editor.MoveKeys(_motionName, offGrid, 0f, t => (float)ToFrameTime(t)).Count > 0;
+        return EditRange(offGrid, () => _editor.MoveKeys(_motionName, offGrid, 0f, t => (float)ToFrameTime(t)));
+    }
+
+    // 범위에 포함되지 않은 선택도 정렬 뒤 인덱스가 바뀔 수 있다.
+    private bool EditRange(List<KeyRef> keys, Func<List<(CurveRef Curve, float T)>> edit)
+    {
+        if (_editor is null || _motionName is null || Motion is not { } motion) return false;
+        if (_selection.Count == 0) return edit().Count != 0;
+        var kept = _selection.Except(keys).Where(k => k.Resolve(motion) is not null)
+            .Select(k => (k.Curve, k.Resolve(motion)!.T)).ToArray();
+        bool changed = false;
+        _selection.EditWithSelection(_editor, _motionName, () => Motion, () =>
+        {
+            var result = edit();
+            if (result.Count == 0) return;
+            changed = true;
+            var moved = result.Where((_, i) => _selection.Contains(keys[i]));
+            _selection.SetByTime(Motion, kept.Concat(moved));
+        });
+        return changed;
     }
 
     /// <summary>마야 "Set Range to › Selection" — 재생 범위를 빨간 선택으로.</summary>
@@ -673,7 +692,7 @@ public sealed class TimeSliderView : Control
                         List<KeyRef> keys = Flags.Editable(TimeSliderOps.KeysBetween(m, r.Start, r.End));
                         float delta = (float)_previewDelta;
 
-                        if (keys.Count > 0 && _editor.MoveKeys(_motionName, keys, delta, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null).Count == 0) break;
+                        if (keys.Count > 0 && !EditRange(keys, () => _editor.MoveKeys(_motionName, keys, delta, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null))) break;
 
                         SelectedRange = (Math.Max(0, r.Start + delta), Math.Max(0, r.End + delta));
                     }
@@ -686,7 +705,7 @@ public sealed class TimeSliderView : Control
                     {
                         List<KeyRef> keys = Flags.Editable(TimeSliderOps.KeysBetween(sm, sr.Start, sr.End));
 
-                        if (keys.Count > 0 && _editor.ScaleKeys(_motionName, keys, (float)_previewPivot, (float)_previewFactor, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null).Count == 0) break;
+                        if (keys.Count > 0 && !EditRange(keys, () => _editor.ScaleKeys(_motionName, keys, (float)_previewPivot, (float)_previewFactor, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null))) break;
 
                         double a = PreviewTimeWith(sr.Start, _previewPivot, _previewFactor);
                         double b = PreviewTimeWith(sr.End, _previewPivot, _previewFactor);

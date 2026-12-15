@@ -92,25 +92,84 @@ public sealed class KeySelection : IReadOnlyCollection<KeyRef>
 
         editor.Batch(() =>
         {
-            var before = _keys.ToArray();
+            if (editor is IGraphValueHistory values)
+            {
+                _currentMotion = currentMotion;
+                if (currentMotion() is not { } motion || !ReferenceEquals(motion, editor.FindMotion(name))) return;
+                var before = Capture(values, motion);
+                try { edit(); }
+                catch
+                {
+                    Set(before.Keys.Select(key => key.Ref));
+                    throw;
+                }
+                var after = Capture(values, motion);
+                if (before.Keys.Length != 0 || after.Keys.Length != 0)
+                    values.RecordState(_binding ??= new(Restore), before, after, selectionOnly: true);
+                return;
+            }
+
+            var original = _keys.ToArray();
             edit();
-            if (_keys.SetEquals(before)) return;
-            RecordSelection(history, name, currentMotion, before, _keys.ToArray());
+            if (!_keys.SetEquals(original)) RecordLegacy(history, name, currentMotion, original, _keys.ToArray());
         });
     }
 
-    // 이력에 드래그 미리보기나 편집 명령을 붙잡아 두지 않는다.
-    private void RecordSelection(IGraphEditorWithHistory history, string name,
+    // 현재 화면에서만 공급한다. 이력 값에 화면, 모델, 조회 함수를 담지 않는다.
+    public Func<object?>? CurrentBlock { get; set; }
+    public Func<CurveRef, bool>? CanRestore { get; set; }
+    private Func<MotionAsset?>? _currentMotion;
+    private HistoryBinding<SelectionState>? _binding;
+    private readonly record struct SelectedKey(KeyRef Ref, float Time);
+    private sealed record SelectionState(object Generation, object Motion, object? Block, SelectedKey[] Keys);
+
+    private object? BlockId(IGraphValueHistory editor) => CurrentBlock?.Invoke() is { } block ? editor.Identity(block) : null;
+
+    private SelectionState Capture(IGraphValueHistory editor, MotionAsset motion)
+    {
+        var keys = new List<SelectedKey>(Count);
+        foreach (var key in _keys)
+            if (key.Resolve(motion) is { } asset) keys.Add(new(key, asset.T));
+        return new(editor.DocumentGeneration, editor.Identity(motion), BlockId(editor), keys.ToArray());
+    }
+
+    private void Restore(IGraphValueHistory editor, SelectionState state)
+    {
+        if (editor.DocumentGeneration != state.Generation || _currentMotion?.Invoke() is not { } motion ||
+            editor.Identity(motion) != state.Motion || BlockId(editor) != state.Block) return;
+
+        var seen = new HashSet<(string, ChannelKind)>();
+        var ambiguous = new HashSet<(string, ChannelKind)>();
+        foreach (var channel in motion.Channels)
+            if (!seen.Add((channel.Node, channel.Kind))) ambiguous.Add((channel.Node, channel.Kind));
+
+        Set(state.Keys.Where(k => !ambiguous.Contains((k.Ref.Curve.Node, k.Ref.Curve.Kind)) && CanRestore?.Invoke(k.Ref.Curve) != false &&
+            k.Ref.Resolve(motion)?.T == k.Time).Select(k => k.Ref));
+    }
+
+    /// <summary>삭제한 키는 선택에서 빼고 나머지는 삭제 전 시각으로 다시 찾는다.</summary>
+    public void Delete(IGraphEditor editor, string name, Func<MotionAsset?> currentMotion, IReadOnlyList<KeyRef> keys)
+    {
+        if (keys.Count == 0 || currentMotion() is not { } motion) return;
+        var remaining = _keys.Except(keys).Where(k => k.Resolve(motion) is not null)
+            .Select(k => (k.Curve, k.Resolve(motion)!.T)).ToArray();
+        EditWithSelection(editor, name, currentMotion, () =>
+        {
+            editor.RemoveKeys(name, keys);
+            SetByTime(currentMotion(), remaining);
+        });
+    }
+
+    private void RecordLegacy(IGraphEditorWithHistory history, string name,
         Func<MotionAsset?> currentMotion, KeyRef[] before, KeyRef[] after)
     {
-        void Restore(KeyRef[] keys)
+        void Apply(KeyRef[] keys)
         {
-            // 이미 다른 문서나 모션을 보고 있다면 그쪽 선택은 건드리지 않는다.
             if (currentMotion() is not { } motion || !ReferenceEquals(motion, history.FindMotion(name))) return;
             Set(keys.Where(k => k.Resolve(motion) is not null));
         }
 
-        history.RecordSelection(() => Restore(before), () => Restore(after));
+        history.RecordSelection(() => Apply(before), () => Apply(after));
     }
 
     /// <summary>편집으로 인덱스가 바뀐 키를 새 시각으로 한 번에 다시 선택한다.</summary>

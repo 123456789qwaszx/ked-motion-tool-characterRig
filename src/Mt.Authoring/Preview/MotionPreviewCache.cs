@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Ked.Presentation.Core;
 using Mt.Authoring.Editing;
 using Mt.Authoring.Graph;
@@ -12,13 +13,13 @@ public readonly record struct EmojiPreviewSource(EmojiRigFrame Frame, EmojiDefin
 /// <summary>한 뷰포트가 보는 모션과 이모지의 변환 결과만 재사용한다. 포즈, 뮤트, 재생 시각은 매번 새로 적용한다.</summary>
 public sealed class MotionPreviewCache(MotionEditor editor)
 {
-    private readonly Dictionary<MotionAsset, MotionClip> _clips = new();
-    private long _revision = editor.Revision;
-    private MotionDocument _document = editor.Document;
+    private sealed record Converted(long Version, MotionClip Clip);
+    private readonly ConditionalWeakTable<MotionAsset, Converted> _clips = new();
+    internal int ConversionCount { get; private set; }
 
     public TangentPreview? Preview { get; private set; }
     private MotionClip? _previewClip;
-    private (EmojiAsset Asset, EmojiPreviewSource Source)? _emoji;
+    private (EmojiAsset Asset, long Version, EmojiPreviewSource Source)? _emoji;
 
     public void SetPreview(TangentPreview? preview)
     {
@@ -27,25 +28,13 @@ public sealed class MotionPreviewCache(MotionEditor editor)
         _emoji = null;
     }
 
-    private bool CanReuseConversions()
-    {
-        // 알림을 먼저 받은 패널도 새 값을 읽어야 한다. 취소하면 같은 Revision에 다른 문서가 올 수 있다.
-        if (_revision != editor.Revision || !ReferenceEquals(_document, editor.Document))
-        {
-            _clips.Clear();
-            _emoji = null;
-            _revision = editor.Revision;
-            _document = editor.Document;
-        }
-
-        // 트윈 제스처와 묶음 편집 중에는 같은 변경 번호에서도 값이 달라진다.
-        return !editor.IsEditing && !editor.IsRestoring;
-    }
+    private bool CanReuseConversions() => !editor.IsEditing && !editor.IsRestoring;
 
     public EmojiPreviewSource GetEmoji(EmojiAsset emoji, EmojiRigFrame frame)
     {
         bool reuse = CanReuseConversions();
-        if (reuse && _emoji is { } cached && ReferenceEquals(cached.Asset, emoji)
+        long version = editor.VersionOf(emoji.Timeline);
+        if (reuse && _emoji is { } cached && cached.Version == version && ReferenceEquals(cached.Asset, emoji)
             && ReferenceEquals(cached.Source.Frame.Dto, frame.Dto))
             return cached.Source;
 
@@ -53,7 +42,7 @@ public sealed class MotionPreviewCache(MotionEditor editor)
             ? emoji.WithTimeline(preview.Motion) : emoji;
         var definition = EmojiPreview.Definition(input, frame, out string? why);
         var source = new EmojiPreviewSource(frame, definition, EmojiPreview.Timeline(input, frame), why);
-        if (reuse) _emoji = (emoji, source);
+        if (reuse) _emoji = (emoji, version, source);
         return source;
     }
 
@@ -67,12 +56,13 @@ public sealed class MotionPreviewCache(MotionEditor editor)
         if (!reuse)
             return MotionAssetCodec.ToClip(motion, skipEmojiOnly: true);
 
-        if (!_clips.TryGetValue(motion, out MotionClip? clip))
+        long version = editor.VersionOf(motion);
+        if (!_clips.TryGetValue(motion, out var converted) || converted.Version != version)
         {
-            clip = MotionAssetCodec.ToClip(motion, skipEmojiOnly: true);
-            _clips.Add(motion, clip);
+            converted = new(version, MotionAssetCodec.ToClip(motion, skipEmojiOnly: true));
+            _clips.AddOrUpdate(motion, converted);
+            ConversionCount++;
         }
-
-        return clip;
+        return converted.Clip;
     }
 }

@@ -23,6 +23,7 @@ public partial class MainWindow
             _viewport.SetTangentPreview(preview);
             RefreshChannelBox();
         };
+        _selection.CurrentBlock = () => _viewport.ActiveBlock;
         _graph.Selection = _selection;
         _dope.Selection = _selection;
         _viewport.Selection = _selection;

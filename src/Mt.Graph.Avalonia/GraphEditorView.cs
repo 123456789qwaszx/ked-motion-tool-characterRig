@@ -95,6 +95,7 @@ public sealed partial class GraphEditorView : Control
 
     private IGraphEditor? _editor;
     private string? _motionName;
+    private object? _generation;
 
     private bool _cameraFitted;
     private double _currentTime;
@@ -701,6 +702,8 @@ public sealed partial class GraphEditorView : Control
 
         _editor = editor;
         _motionName = motionName;
+        _generation = (editor as IGraphValueHistory)?.DocumentGeneration;
+        _selection.CanRestore = curve => !_flags.IsLocked(curve) && !_curves.Any(s => s.Curve == curve && !s.Visible);
 
         if (_editor is not null)
         {
@@ -764,8 +767,15 @@ public sealed partial class GraphEditorView : Control
 
     private void OnEditorChanged(object? sender, EventArgs e)
     {
+        if (e is GraphChangeEventArgs changes && !changes.Affects(_motionName)) return;
         CancelInteraction();
-        ReloadCurves();
+        if (_editor is IGraphValueHistory history && history.DocumentGeneration != _generation)
+        {
+            _generation = history.DocumentGeneration;
+            _selection.Clear();
+        }
+        _layout = null; // 축 구성이 같아도 값 범위와 스택 카메라는 달라진다.
+        if (e is not GraphChangeEventArgs update || update.ChangesRows(_motionName)) ReloadCurves();
         PruneSelection();
         UpdateRegion();
         // 도프 시트와 잔상은 지워진 곡선까지 선택에서 빠진 뒤에 읽는다.
@@ -1042,8 +1052,7 @@ public sealed partial class GraphEditorView : Control
         }
 
         List<KeyRef> doomed = _flags.Editable(_selection);
-        _selection.Clear();
-        _editor.RemoveKeys(_motionName, doomed);
+        _selection.Delete(_editor, _motionName, () => Motion, doomed);
     }
 
     /// <summary>보이는 커브 전부에 현재 시각의 키를 끼운다(값은 곡선 위). 선택이 있으면 선택된 키의 커브에만.</summary>

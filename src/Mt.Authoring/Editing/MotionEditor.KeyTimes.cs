@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Mt.Authoring.Graph;
 using Mt.Authoring.Model;
 
@@ -5,31 +6,36 @@ namespace Mt.Authoring.Editing;
 
 public sealed partial class MotionEditor
 {
-    // 슬라이더와 잔상이 현재 모션의 시각을 공유한다. 전체와 선택 축을 한 벌씩만 유지한다.
-    private MotionAsset? _timeMotion;
-    private long _timeRevision;
-    private IReadOnlyList<float>? _allTimes;
-    private HashSet<CurveRef>? _timeCurves;
-    private IReadOnlyList<float>? _curveTimes;
+    // 자산당 전체 시각과 마지막 선택 축 한 벌만 둔다. 제거된 모션을 캐시가 붙들지 않는다.
+    private sealed class TimeCache
+    {
+        public long Version;
+        public IReadOnlyList<float>? All;
+        public HashSet<CurveRef>? Curves;
+        public IReadOnlyList<float>? Selected;
+    }
+
+    private readonly ConditionalWeakTable<MotionAsset, TimeCache> _times = new();
 
     public IReadOnlyList<float> TimesFor(MotionAsset motion, IReadOnlySet<CurveRef>? curves = null)
     {
         if (IsEditing || IsRestoring)
             return curves is null ? KeyTimes.All(motion) : KeyTimes.ForCurves(motion, curves);
 
-        if (!ReferenceEquals(_timeMotion, motion) || _timeRevision != Revision)
+        var cache = _times.GetOrCreateValue(motion);
+        long version = VersionOf(motion, times: true);
+        if (cache.Version != version)
         {
-            _timeMotion = motion;
-            _timeRevision = Revision;
-            _allTimes = _curveTimes = null;
+            cache.Version = version;
+            cache.All = cache.Selected = null;
         }
 
-        if (curves is null) return _allTimes ??= KeyTimes.All(motion).AsReadOnly();
-        if (_curveTimes is null || !_timeCurves!.SetEquals(curves))
+        if (curves is null) return cache.All ??= KeyTimes.All(motion).AsReadOnly();
+        if (cache.Selected is null || !cache.Curves!.SetEquals(curves))
         {
-            _timeCurves = curves.ToHashSet();
-            _curveTimes = KeyTimes.ForCurves(motion, curves).AsReadOnly();
+            cache.Curves = curves.ToHashSet();
+            cache.Selected = KeyTimes.ForCurves(motion, curves).AsReadOnly();
         }
-        return _curveTimes;
+        return cache.Selected;
     }
 }

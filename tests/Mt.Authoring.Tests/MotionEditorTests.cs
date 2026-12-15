@@ -209,7 +209,7 @@ public class MotionEditorTests
         var editor = new MotionEditor(Fixtures.NodBowDocument());
         long revision = editor.Revision;
 
-        Assert.Throws<InvalidOperationException>(() => editor.Batch(MotionChangeKind.Keys, () =>
+        Assert.Throws<InvalidOperationException>(() => editor.AssetBatch(MotionChangeKind.Keys, () =>
         {
             editor.SetDuration("nod", 9f);
             throw new InvalidOperationException("중간에");
@@ -220,8 +220,8 @@ public class MotionEditorTests
         Assert.Equal(revision, editor.Revision);
 
         // 아무 명령도 안 지난 묶음·같은 값만 넣은 묶음은 기록이 없다.
-        editor.Batch(MotionChangeKind.Keys, () => { });
-        editor.Batch(MotionChangeKind.Keys, () => editor.SetDuration("nod", 0.6f));
+        editor.AssetBatch(MotionChangeKind.Keys, () => { });
+        editor.AssetBatch(MotionChangeKind.Keys, () => editor.SetDuration("nod", 0.6f));
         Assert.False(editor.CanUndo);
     }
 
@@ -266,7 +266,7 @@ public class MotionEditorTests
         var editor = new MotionEditor(Fixtures.NodBowDocument());
         var log = new List<string>();
 
-        editor.Batch(MotionChangeKind.Keys, () =>
+        editor.AssetBatch(MotionChangeKind.Keys, () =>
         {
             editor.RecordExternal(() => log.Add("u-a"), () => log.Add("r-a"));
             editor.SetDuration("nod", 5f);
@@ -284,7 +284,7 @@ public class MotionEditorTests
 
         // 손만 있는 묶음도 칸 하나다.
         long revision = editor.Revision;
-        editor.Batch(MotionChangeKind.Keys, () => editor.RecordExternal(() => log.Add("u-c"), () => log.Add("r-c")));
+        editor.AssetBatch(MotionChangeKind.Keys, () => editor.RecordExternal(() => log.Add("u-c"), () => log.Add("r-c")));
         Assert.Equal(revision, editor.Revision);
         editor.Undo();
         Assert.Equal("u-c", log[^1]);

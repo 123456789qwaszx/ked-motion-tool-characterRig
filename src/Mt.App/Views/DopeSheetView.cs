@@ -290,8 +290,9 @@ public sealed partial class DopeSheetView : Control
 
     private void OnEditorChanged(object? sender, MotionChangedEventArgs e)
     {
+        if (!e.Affects(_motionName)) return;
         CancelInteraction();
-        RebuildRows();
+        if (e.ChangesRows(_motionName)) RebuildRows();
         _selection.Prune(Motion);
         InvalidateVisual();
     }
@@ -394,8 +395,7 @@ public sealed partial class DopeSheetView : Control
         }
 
         List<KeyRef> doomed = _flags.Editable(_selection);
-        _selection.Clear();
-        _editor.RemoveKeys(_motionName, doomed);
+        _selection.Delete(_editor, _motionName, () => Motion, doomed);
     }
 
     /// <summary>성분 행의 그 시각에 키(값은 곡선 위). 요약 행이면 아무것도 안 한다.</summary>

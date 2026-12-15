@@ -291,7 +291,7 @@ public partial class MainWindow
         if (_graph.Motion is not { } motion || CurrentKeyTime() is not { } time) return;
         var keys = _flags.Editable(TimeSliderOps.KeysAt(motion, time));
         if (keys.Count == 0) _session.SetStatus("현재 시각에 편집할 키가 없습니다.");
-        else _session.Editor.RemoveKeys(motion.Name, keys);
+        else _selection.Delete(_session.Editor, motion.Name, () => _graph.Motion, keys);
     }
 
     internal void RemoveInbetween() => ShiftAfterHead(-FrameSeconds);
