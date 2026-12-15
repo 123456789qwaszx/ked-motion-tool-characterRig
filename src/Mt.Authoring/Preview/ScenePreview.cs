@@ -20,7 +20,7 @@ public static class ScenePreview
     /// <summary>자리(place)를 푸는 이동 노드 — 포커스 계층의 맨 위. 오프셋은 그 아래 <c>CharSlot_Track</c>에 들어간다.</summary>
     public const string PlaceNode = NodeTargets.FocusTrackNodeId;
 
-    /// <param name="depth">presets/depth.json. 있으면 레이어 라벨을 깊이(DepthOffset·DepthScale)로 — 런타임 size와 같은 함수(level 커브의 Y와 배율).</param>
+    /// <param name="depth">presets/depth.json. 있으면 레이어 라벨을 깊이(DepthOffset·DepthScale)로 — 런타임 슬롯과 같은 함수(level 커브의 Y와 배율).</param>
     /// <param name="focus">presets/focus.json. 있으면 그 표의 focus 오프셋(오브젝트의 배역 키로 — 없으면 base만)이 자리(place)를 푸는 데 들어간다.</param>
     /// <param name="stage">
     /// 무대 뼈대(<c>PresentataionUIRoot</c>, rigKind "stage"). 있으면 <c>stage/</c> 접두사로 먼저 서고 오브젝트는
@@ -137,7 +137,7 @@ public static class ScenePreview
     }
 
     /// <summary>
-    /// 레이어 → 깊이(DepthOffset 위치·DepthScale 배율). 런타임 size와 **같은 함수**(<see cref="NodeTargets.TrySetDepth"/> — level 커브의 Y와 배율)를
+    /// 레이어 → 깊이(DepthOffset 위치·DepthScale 배율). 런타임 슬롯과 **같은 함수**(<see cref="NodeTargets.TrySetDepth"/> — level 커브의 Y와 배율)를
     /// 지나므로 보이는 깊이 = 정지 프레임의 깊이다. 커브가 없거나 리그에 깊이 축이 없으면 건너뛴다(false).
     /// </summary>
     public static bool ApplyDepth(StageState state, SceneObject o, DepthTuningFile? depth)
@@ -145,21 +145,17 @@ public static class ScenePreview
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(o);
 
-        if (depth is null || !SceneLayers.IsKnown(o.Layer) || !IsCharacterShaped(state, o))
+        if (depth is null || SceneLayers.DepthOf(o.Layer) is not float level || !IsCharacterShaped(state, o))
         {
             return false;
         }
 
-        if (!NodeTargets.TrySetDepth(o.Id, o.Layer, keepY: false, depth.Level, out bool movesY, out NodeTarget depthOffset, out NodeTarget depthScale, out _))
+        if (!NodeTargets.TrySetDepth(o.Id, level, depth.Level, out NodeTarget depthOffset, out NodeTarget depthScale, out _))
         {
             return false;
         }
 
-        if (movesY)
-        {
-            state.Apply(depthOffset);
-        }
-
+        state.Apply(depthOffset);
         state.Apply(depthScale);
         return true;
     }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Ked.Presentation.Core;
 using Mt.Authoring.Model;
@@ -45,10 +44,10 @@ internal sealed record MotionCue(int Version, string Motion, string Slot, string
             var scale = state.LocalScale;
             template.SetState(key, state.WithLocalScale(new Vec3((left ? -1 : 1) * Math.Abs(scale.X), scale.Y, scale.Z)));
         }
-        if (Depth is { } level && depth != null && NodeTargets.TrySetDepth(actor.Id, level.ToString(CultureInfo.InvariantCulture),
-            false, depth.Level, out bool move, out var offset, out var size, out _))
+        if (Depth is { } level && depth != null && NodeTargets.TrySetDepth(actor.Id, level,
+            depth.Level, out var offset, out var size, out _))
         {
-            if (move && template.Contains(actor.KeyOf(NodeTargets.DepthOffsetNodeId))) offset.ApplyTo(template);
+            if (template.Contains(actor.KeyOf(NodeTargets.DepthOffsetNodeId))) offset.ApplyTo(template);
             if (template.Contains(actor.KeyOf(NodeTargets.DepthScaleNodeId))) size.ApplyTo(template);
         }
     }

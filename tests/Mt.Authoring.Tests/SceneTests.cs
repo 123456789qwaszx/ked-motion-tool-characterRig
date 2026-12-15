@@ -12,6 +12,26 @@ public class SceneTests
 {
     private static readonly RigSchemaFile RigFile = RigSchemaFile.Load(Fixtures.PathOf("rig-schemas.json"));
 
+    [Theory]
+    [InlineData("far", 0, 784, .50351f)]
+    [InlineData("back", 10, 224, .80796f)]
+    [InlineData("mid", 14, 0, 1f)]
+    [InlineData("front", 16, -112, 1.09602f)]
+    [InlineData("close", 20, -336, 1.28806f)]
+    public void LayerUsesNumericSlotDepth(string layer, float level, float y, float scale)
+    {
+        var scene = new SceneAsset();
+        scene.Objects.Add(new SceneObject { Id = "s1", Rig = "character", Layer = layer });
+        var depth = BuiltinTuning.Depth;
+        Assert.Equal(level, SceneLayers.DepthOf(layer));
+        Assert.True(NodeTargets.TrySetDepth("s1", level, depth.Level, out var offset, out var size, out _));
+        var tree = ScenePreview.Build(RigFile, scene, null, null, depth);
+        Assert.Equal(y, offset.Value.Y, 3);
+        Assert.Equal(scale, size.Value.X, 5);
+        Assert.Equal(offset.Value.Y, tree.GetState("s1/CharacterPortrait_DepthOffset").AnchoredPosition.Y);
+        Assert.Equal(size.Value.X, tree.GetState("s1/CharacterPortrait_DepthScale").LocalScale.X);
+    }
+
     [Fact]
     public void 새_문서는_캐릭터_하나짜리_기본_씬이고_씬은_저작본에_왕복한다()
     {
@@ -131,9 +151,8 @@ public class SceneTests
         Assert.Equal(midScale, tree.GetState("s1/CharacterPortrait_DepthScale").LocalScale.X, 4);
         Assert.Equal(farScale, tree.GetState("s2/CharacterPortrait_DepthScale").LocalScale.X, 4);
 
-        // Y도 커브의 값 그대로다 — 같은 코어 함수(size)가 낸 타깃과 같다.
-        Assert.True(NodeTargets.TrySetDepth("s1", "mid", keepY: false, depth.Level, out bool movesY, out NodeTarget y, out _, out _));
-        Assert.True(movesY);
+        // Y도 커브의 값 그대로다 — 같은 코어 함수(TrySetDepth)가 낸 타깃과 같다.
+        Assert.True(NodeTargets.TrySetDepth("s1", DepthLevelLabels.Mid, depth.Level, out NodeTarget y, out _, out _));
         Assert.Equal(midY, y.Value.Y, 3);
         Assert.Equal(y.Value.Y, tree.GetState("s1/CharacterPortrait_DepthOffset").AnchoredPosition.Y, 3);
         Assert.Equal(farY, tree.GetState("s2/CharacterPortrait_DepthOffset").AnchoredPosition.Y, 3);
@@ -337,13 +356,13 @@ public class SceneTests
     [Fact]
     public void 내장_깊이와_focus_표로_세우면_깊이는_커브의_값이고_자리는_포커스_노드에_풀린다()
     {
-        // Mid(level 14): DepthScale 1.708 · DepthOffset의 Y −664(level 커브의 값 — 런타임 size가 놓는 값).
+        // Mid(level 14): DepthScale 1 · DepthOffset의 Y 0.
         var editor = new MotionEditor(new MotionDocument());
         SceneAsset scene = editor.Document.ActiveSceneAsset!;
         RectNodeTree tree = ScenePreview.Build(RigFile, scene, null, null, BuiltinTuning.Depth, BuiltinTuning.Focus, BuiltinTuning.StageRig);
 
-        Assert.Equal(1.708f, tree.GetState("s1/CharacterPortrait_DepthScale").LocalScale.X, 3);
-        Assert.Equal(-664f, tree.GetState("s1/CharacterPortrait_DepthOffset").AnchoredPosition.Y, 1);
+        Assert.Equal(1f, tree.GetState("s1/CharacterPortrait_DepthScale").LocalScale.X, 3);
+        Assert.Equal(0f, tree.GetState("s1/CharacterPortrait_DepthOffset").AnchoredPosition.Y, 1);
         Assert.Equal(0f, tree.GetState("s1/CharFocus_Track").AnchoredPosition.X, 3); // place 없음
 
         // place(left, bust): focus 점이 화면 왼쪽 지점(−0.24·1920)에 온다 — 코어의 보조 계산이 CharFocus_Track의 값을 푼다.
@@ -352,7 +371,7 @@ public class SceneTests
         Assert.Throws<InvalidOperationException>(() => editor.SetObjectPlace(null, "s1", "left", "nose"));
         RectNodeTree placed = ScenePreview.Build(RigFile, scene, null, null, BuiltinTuning.Depth, BuiltinTuning.Focus, BuiltinTuning.StageRig);
         Assert.Equal(-0.24f * 1920f, placed.GetState("s1/CharFocus_Track").AnchoredPosition.X, 1);
-        Assert.Equal(-664f, placed.GetState("s1/CharacterPortrait_DepthOffset").AnchoredPosition.Y, 1); // 자리는 깊이를 건드리지 않는다
+        Assert.Equal(0f, placed.GetState("s1/CharacterPortrait_DepthOffset").AnchoredPosition.Y, 1); // 자리는 깊이를 건드리지 않는다
         Assert.NotEqual(0f, placed.GetState("s1/CharFocus_Track").AnchoredPosition.Y);
 
         editor.SetObjectPlace(null, "s1", "left", "face");

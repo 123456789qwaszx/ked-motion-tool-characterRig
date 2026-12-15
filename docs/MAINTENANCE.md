@@ -20,6 +20,10 @@ dotnet test KedMotionTool.sln -c Release --no-build
 
 ### 검증 기준
 
+2026-12-16 · v0.3.0 후보 · Linux x64 · .NET SDK 10.0.405. Release 빌드 경고·오류 0건. Core 590건, Authoring 495건, App 280건 통과, 총 1,366건 중 1,365건 통과, 건너뜀 0건. 기존 창 전달은 Unix 소켓 생성이 거부된 이 환경에서 실패했다. 별도 Skia 검사 116건은 통과했다. 코어 갱신으로 런타임이 제거한 장부와 관련 시험도 함께 빠졌다.
+
+내장 깊이 기준은 [릴리스 노트](releases/v0.3.0.md)에 정리했다. 이전 커브를 담은 `Fixtures/presets/depth.json`은 사용자 덤프 호환성 검사용이다. 새 내장 커브는 다섯 앵커와 Story Tools의 숫자 깊이 입력을 별도로 검증한다. `library/cards.motion-authoring.json`의 17개 모션에서 각 채널을 처음부터 끝까지 61번씩 평가했다. 코어 교체 전후 1,037개 채널 샘플 및 모션·이모지 출력의 SHA-256이 일치했다. 씬 깊이는 모션 채널과 별도로 적용되므로 프리셋 변경의 영향을 받는다.
+
 [R07~R10 제작 흐름 검증](HISTORY-DESIGN.md#r07r10-결과)에는 선택·포즈, 자산별 캐시와 전체 문서 비교의 적용 범위가 있다.
 
 ### R06 검증 기록

@@ -70,6 +70,8 @@ public sealed class WorkspaceProfileTests
                 Assert.Equal(2, views.Length);
                 Assert.Equal(nod.Duration * 1.2, views[1].Clock.Duration, 5);
                 Assert.True(views[1].TemplateTree!.GetState("s1/CharacterPortrait_Mirror").LocalScale.X < 0);
+                Assert.Equal(-112f, views[1].TemplateTree!.GetState("s1/CharacterPortrait_DepthOffset").AnchoredPosition.Y, 3);
+                Assert.Equal(1.09602f, views[1].TemplateTree!.GetState("s1/CharacterPortrait_DepthScale").LocalScale.X, 5);
                 foreach (var v in views) v.ScrubTo(.25);
                 Shot(compare, "comparison");
                 compare.Close();

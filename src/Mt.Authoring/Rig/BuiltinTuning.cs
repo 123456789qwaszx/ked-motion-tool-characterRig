@@ -12,7 +12,7 @@ namespace Mt.Authoring.Rig;
 public static class BuiltinTuning
 {
     /// <summary>원본 — 런타임 커밋과 익스포트 시각(export-report.json). 덤프의 리그는 character · screenEffect · emoji · camera다.</summary>
-    public const string Source = "ked-presentation-runtime 7847bf63 · ExportedTuning 2026-12-03";
+    public const string Source = "ked-presentation-runtime a8063598 · ExportedTuning";
 
     private const string Prefix = "Defaults/";
 

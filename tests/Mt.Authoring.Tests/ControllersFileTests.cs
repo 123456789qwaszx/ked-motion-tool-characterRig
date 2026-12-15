@@ -85,16 +85,16 @@ public class ControllersFileTests
         Assert.True(depth.TryScaleOf(40f, out float far) && depth.TryScaleOf(20f, out float close) && far > close); // 연장은 계속 커진다
 
         Assert.True(depth.TryScaleOf(DepthLevelLabels.Mid, out float mid));
-        Assert.Equal(1.708f, mid, 2); // 게임 프리팹 Stage00 Mid의 DepthScale과 같다(PLAN-scene §7.7)
+        Assert.Equal(1f, mid, 5); // 런타임 기본 슬롯 깊이 14
 
-        // 깊이 Y는 level 커브의 값 그대로다(런타임 size가 DepthOffset에 놓는 값) — 덤프의 앵커는 Y가 0에서 120, 20에서 −1000인 직선 위에 있다.
+        // 깊이 Y는 level 커브의 값 그대로다(슬롯의 DepthOffset에 놓는 값) — 덤프의 앵커는 Y가 0에서 784, 20에서 −336인 직선 위에 있다.
         Assert.True(depth.TryDepthOf(DepthLevelLabels.Mid, out float midY, out float midScale));
-        Assert.Equal(-664f, midY, 1);
+        Assert.Equal(0f, midY, 1);
         Assert.Equal(mid, midScale, 4);
         Assert.True(depth.TryDepthOf(DepthLevelLabels.Far, out float farY, out _));
-        Assert.Equal(120f, farY, 1); // 멀면 위로(+)
+        Assert.Equal(784f, farY, 1); // 멀면 위로(+)
         Assert.True(depth.TryDepthOf(DepthLevelLabels.Close, out float closeY, out _));
-        Assert.Equal(-1000f, closeY, 1);
+        Assert.Equal(-336f, closeY, 1);
         Assert.True(depth.TryLevelOf(0f, out float clampedLow) && clampedLow < 0.01f, "범위 밖은 끝으로");
         Assert.True(depth.TryLevelOf(9f, out float clampedHigh) && clampedHigh > 19.99f);
     }

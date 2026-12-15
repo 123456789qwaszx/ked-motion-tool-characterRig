@@ -1,11 +1,12 @@
 using System.Text.Json;
 using Ked.Presentation.Core;
+using Mt.Authoring.Model;
 
 namespace Mt.Authoring.Rig;
 
 /// <summary>
 /// <c>presets/depth.json</c>(ExportedTuning) — 깊이의 유일한 진실인 앵커의 목록((깊이 · 배율 · Y) — 사이는 코어 <see cref="AnchorCurve"/>가 잇는다).
-/// 레이어 라벨(far…close)은 코어 <see cref="DepthLevelLabels"/>가 그 곡선 위 눈금으로 바꾼다. 덤프 옆 <c>presets/depth.json</c> 또는 <c>depth.json</c>에서 찾는다.
+/// 레이어 라벨(far…close)은 <see cref="SceneLayers.DepthOf"/>가 그 곡선 위 눈금으로 바꾼다. 덤프 옆 <c>presets/depth.json</c> 또는 <c>depth.json</c>에서 찾는다.
 /// </summary>
 public sealed class DepthTuningFile
 {
@@ -122,6 +123,6 @@ public sealed class DepthTuningFile
     {
         depthY = 0f;
         depthScale = 1f;
-        return layer is not null && DepthLevelLabels.TryGetLevel(layer, out float level) && Level.TryResolve(level, out depthY, out depthScale);
+        return SceneLayers.DepthOf(layer) is float level && Level.TryResolve(level, out depthY, out depthScale);
     }
 }

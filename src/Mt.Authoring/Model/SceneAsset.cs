@@ -122,7 +122,18 @@ public static class SceneLayers
         return index < 0 ? 2 : index;
     }
 
-    public static bool IsKnown(string? layer) => layer is not null && Array.IndexOf((string[])Order, layer) >= 0;
+    // 기존 저작 파일의 레이어 이름은 유지하고 런타임 경계에서 숫자로 변환한다.
+    public static float? DepthOf(string? layer) => layer switch
+    {
+        Far => DepthLevelLabels.Far,
+        Back => DepthLevelLabels.Back,
+        Mid => DepthLevelLabels.Mid,
+        Front => DepthLevelLabels.Front,
+        Close => DepthLevelLabels.Close,
+        _ => null,
+    };
+
+    public static bool IsKnown(string? layer) => DepthOf(layer).HasValue;
 }
 
 /// <summary>배치 값을 트리에 넣는 자리 — 런타임의 place · rotate_by가 놓는 노드.</summary>
