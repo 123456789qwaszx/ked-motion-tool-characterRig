@@ -16,7 +16,7 @@ namespace Mt.App.Services;
 /// </summary>
 public sealed partial class DocumentSession
 {
-    private long _savedRevision;
+    private long _savedStateId;
 
     public DocumentSession()
     {
@@ -153,7 +153,7 @@ public sealed partial class DocumentSession
     /// <summary>기준 해상도(무대 크기). base-resolution.json이 없으면 1920×1080.</summary>
     public Vec2 StageSize { get; private set; } = BaseResolutionFile.Default;
 
-    public bool IsDirty => Editor.Revision != _savedRevision;
+    public bool IsDirty => Editor.StateId != _savedStateId || Editor.HasGestureChanges;
 
     /// <summary>문서·편집기가 통째로 갈렸다(새로/열기). 화면은 편집기를 다시 묶는다.</summary>
     public event EventHandler? DocumentReplaced;
@@ -552,7 +552,7 @@ public sealed partial class DocumentSession
         Editor = new MotionEditor(document);
         Editor.Changed += OnEditorChanged;
         DocumentPath = path;
-        _savedRevision = Editor.Revision;
+        _savedStateId = Editor.StateId;
         UseBuiltinTuning();
         _assetFingerprint = AssetFingerprintOf(Editor.Document);
         DocumentReplaced?.Invoke(this, EventArgs.Empty);

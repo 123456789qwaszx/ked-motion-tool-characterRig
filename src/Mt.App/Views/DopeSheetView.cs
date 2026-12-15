@@ -76,6 +76,7 @@ public sealed class DopeSheetView : Control
 
     private void OnFlagsChanged(object? sender, EventArgs e)
     {
+        CancelInteraction();
         _selection.RemoveWhere(k => _flags.IsLocked(k.Curve));
         InvalidateVisual();
     }
@@ -98,8 +99,22 @@ public sealed class DopeSheetView : Control
     private double _previewPivot;
     private double _previewFactor = 1;
 
+    private readonly PointerDrag _interaction;
+
+    public bool CancelInteraction() => _interaction.Cancel();
+
+    private void ResetDrag()
+    {
+        _dragMoved = false;
+        _previewDelta = 0;
+        _previewFactor = 1;
+        _drag = Drag.None;
+        InvalidateVisual();
+    }
+
     public DopeSheetView()
     {
+        _interaction = new PointerDrag(this, ResetDrag);
         MinHeight = 100;
         ClipToBounds = true;
         Focusable = true;
@@ -215,6 +230,7 @@ public sealed class DopeSheetView : Control
 
     private void OnSelectionChanged(object? sender, EventArgs e)
     {
+        CancelInteraction();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
@@ -223,6 +239,7 @@ public sealed class DopeSheetView : Control
 
     public void Bind(MotionEditor? editor, string? motionName)
     {
+        CancelInteraction();
         if (_editor is not null)
         {
             _editor.Changed -= OnEditorChanged;
@@ -243,6 +260,7 @@ public sealed class DopeSheetView : Control
 
     private void OnEditorChanged(object? sender, MotionChangedEventArgs e)
     {
+        CancelInteraction();
         RebuildRows();
         _selection.Prune(Motion);
         InvalidateVisual();
@@ -640,6 +658,7 @@ public sealed class DopeSheetView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (_interaction.Active) return;
         Focus();
 
         PointerPoint point = e.GetCurrentPoint(this);
@@ -763,7 +782,7 @@ public sealed class DopeSheetView : Control
     private void StartDrag(Drag drag, PointerPressedEventArgs e)
     {
         _drag = drag;
-        e.Pointer.Capture(this);
+        _interaction.Begin(e.Pointer);
         e.Handled = true;
         InvalidateVisual();
     }
@@ -771,6 +790,7 @@ public sealed class DopeSheetView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (!_interaction.Owns(e.Pointer)) return;
 
         if (_drag == Drag.None)
         {
@@ -820,6 +840,7 @@ public sealed class DopeSheetView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (!_interaction.Finish(e.Pointer)) return;
 
         if (_drag == Drag.None)
         {
@@ -828,7 +849,6 @@ public sealed class DopeSheetView : Control
 
         Drag drag = _drag;
         _drag = Drag.None;
-        e.Pointer.Capture(null);
         MotionAsset? motion = Motion;
 
         try
@@ -852,10 +872,7 @@ public sealed class DopeSheetView : Control
         }
         finally
         {
-            _dragMoved = false;
-            _previewDelta = 0;
-            _previewFactor = 1;
-            InvalidateVisual();
+            ResetDrag();
         }
 
         e.Handled = true;
@@ -919,7 +936,7 @@ public sealed class DopeSheetView : Control
                 FitAll();
                 break;
             case Key.Escape:
-                _selection.Clear();
+                if (!CancelInteraction()) _selection.Clear();
                 break;
             case Key.D when ctrl:
                 DuplicateSelection(1.0 / TimeSnap.FramesPerSecond);

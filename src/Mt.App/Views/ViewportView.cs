@@ -98,6 +98,7 @@ public sealed partial class ViewportView : Control
 
     private void OnFlagsChanged(object? sender, EventArgs e)
     {
+        CancelInteraction();
         _trailMotion = null;
         InvalidateVisual();
     }
@@ -117,16 +118,30 @@ public sealed partial class ViewportView : Control
     private RectNodeTree? _held;
     private bool _holdScrub;
 
-    // 드래그 시작 때의 키 없는 포즈 — 놓을 때 이력에 올릴 차이의 기준.
-    private PendingSnapshot? _dragPendingBefore;
+    // 드래그 미리보기는 놓기 전까지 미확정 포즈와 이력에 들어가지 않는다.
+    private RectNodeState? _dragPose;
     private Vec2 _dragStartRoot;
     private Vec2 _dragPivotRoot;
     private Point _dragStartControl;
     private Vec2 _dragScaleDirection;
     private RectNodeState _dragStartState;
 
+    private readonly PointerDrag _interaction;
+
+    public bool CancelInteraction() => _interaction.Cancel();
+
+    private void ResetDrag()
+    {
+        _panning = false;
+        _dragPose = null;
+        CancelEmojiPress();
+        _drag = Drag.None;
+        InvalidateVisual();
+    }
+
     public ViewportView()
     {
+        _interaction = new PointerDrag(this, ResetDrag);
         MinHeight = 120;
         ClipToBounds = true;
         Focusable = true;
@@ -159,6 +174,7 @@ public sealed partial class ViewportView : Control
         {
             if (_manipulator != value)
             {
+                CancelInteraction();
                 _manipulator = value;
                 ManipulatorChanged?.Invoke(this, EventArgs.Empty);
                 InvalidateVisual();
@@ -260,8 +276,8 @@ public sealed partial class ViewportView : Control
             }
 
             _trailMotion = null;
-            _selectedObjectId = value;
             DiscardPending();
+            _selectedObjectId = value;
             ObjectSelected?.Invoke(this, EventArgs.Empty);
             InvalidateVisual();
         }
@@ -481,13 +497,19 @@ public sealed partial class ViewportView : Control
             return null;
         }
 
-        foreach ((string node, RectNodeState state) in _overrides)
+        // 키가 없는 축만 덮는다. 다른 축은 그래프 편집과 실행 취소를 즉시 따라야 한다.
+        foreach (((string node, ChannelKind kind), HashSet<Axis> axes) in _pending)
         {
-            if (pose.Contains(node))
-            {
-                pose.SetState(node, state);
-            }
+            string key = Prefix + node;
+            if (!_overrides.TryGetValue(key, out var pending) || !pose.Contains(key)) continue;
+            RectNodeState state = pose.GetState(key);
+            foreach (Axis axis in axes)
+                state = PoseEdit.WithComponent(kind, state, axis, PoseEdit.Component(kind, pending, axis));
+            pose.SetState(key, state);
         }
+
+        if (_dragPose is { } preview && SelectedKey is { } target && pose.Contains(target))
+            pose.SetState(target, preview);
 
         return pose;
     }
@@ -526,133 +548,12 @@ public sealed partial class ViewportView : Control
         return inside ? origin : quad.Center;
     }
 
-    /// <summary>키 없는 포즈를 버린다(시각이 바뀌거나 Esc·선택 변경·재생). 버린 것도 이력에 올라 Ctrl+Z로 돌아온다.</summary>
-    public void DiscardPending() => WithPendingHistory(ClearPending);
-
-    private void ClearPending()
-    {
-        if (_overrides.Count == 0 && _pending.Count == 0 && _held is null)
-        {
-            return;
-        }
-
-        _overrides.Clear();
-        _pending.Clear();
-        _held = null;
-        _holdScrub = false;
-        PendingChanged?.Invoke(this, EventArgs.Empty);
-        InvalidateVisual();
-    }
-
-    // ── 키 없는 포즈의 이력 ────────────────────────────────────────────
-    //
-    // 키 없는 포즈(_overrides·_pending·_held)는 문서 밖이라 스냅샷에 없다. 그래서 조작의 경계(드래그 끝·값 확정·S·Esc·스크럽·선택 변경·재생)마다
-    // 앞뒤 상태를 재어 편집기 이력에 손(RecordExternal)으로 올린다 — 문서 조작과 한 줄에서 실제 순서대로 되돌아가고, S로 키한 것을 되돌리면
-    // 키 확정 직전의 포즈로 돌아온다(키 칸에 손이 붙는다). 저장 파일·산출물에는 아무것도 안 들어간다. 복원 중의 반응은 편집기가 거른다.
-
-    private sealed record PendingSnapshot(
-        IReadOnlyDictionary<string, RectNodeState> Overrides,
-        IReadOnlyDictionary<(string Node, ChannelKind Kind), IReadOnlyList<Axis>> Pending,
-        RectNodeTree? Held,
-        bool HoldScrub);
-
-    private PendingSnapshot CapturePending()
-        => new(
-            new Dictionary<string, RectNodeState>(_overrides),
-            _pending.ToDictionary(p => p.Key, p => (IReadOnlyList<Axis>)p.Value.ToList()),
-            _held,
-            _holdScrub);
-
-    private void ApplyPending(PendingSnapshot snapshot)
-    {
-        _overrides.Clear();
-
-        foreach ((string key, RectNodeState state) in snapshot.Overrides)
-        {
-            _overrides[key] = state;
-        }
-
-        _pending.Clear();
-
-        foreach (((string Node, ChannelKind Kind) key, IReadOnlyList<Axis> axes) in snapshot.Pending)
-        {
-            _pending[key] = new HashSet<Axis>(axes);
-        }
-
-        _held = snapshot.Held;
-        _holdScrub = snapshot.HoldScrub;
-        PendingChanged?.Invoke(this, EventArgs.Empty);
-        InvalidateVisual();
-    }
-
-    private static bool SamePending(PendingSnapshot a, PendingSnapshot b)
-    {
-        if (!ReferenceEquals(a.Held, b.Held) || a.HoldScrub != b.HoldScrub || a.Overrides.Count != b.Overrides.Count || a.Pending.Count != b.Pending.Count)
-        {
-            return false;
-        }
-
-        foreach ((string key, RectNodeState state) in a.Overrides)
-        {
-            if (!b.Overrides.TryGetValue(key, out RectNodeState other) || !state.Equals(other))
-            {
-                return false;
-            }
-        }
-
-        foreach (((string Node, ChannelKind Kind) key, IReadOnlyList<Axis> axes) in a.Pending)
-        {
-            if (!b.Pending.TryGetValue(key, out IReadOnlyList<Axis>? others) || !new HashSet<Axis>(axes).SetEquals(others))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>경계 시작 때의 상태와 지금을 견줘 달라졌으면 이력에 올린다. 묶음 안이면 그 칸에 붙는다.</summary>
-    private void RecordPendingChange(PendingSnapshot before)
-    {
-        if (_editor is null)
-        {
-            return;
-        }
-
-        PendingSnapshot after = CapturePending();
-
-        if (SamePending(before, after))
-        {
-            return;
-        }
-
-        _editor.RecordExternal(() => ApplyPending(before), () => ApplyPending(after));
-    }
-
-    private void WithPendingHistory(Action operation)
-    {
-        PendingSnapshot before = CapturePending();
-        operation();
-        RecordPendingChange(before);
-    }
-
-    /// <summary>조작 하나 = 되돌리기 한 칸: 문서 변화와 키 없는 포즈 변화를 같은 칸에.</summary>
-    private void AsOneEdit(Action operation)
-    {
-        if (_editor is null)
-        {
-            operation();
-            return;
-        }
-
-        _editor.Batch(MotionChangeKind.Keys, () => WithPendingHistory(operation));
-    }
-
     /// <summary>
     /// Set Key(S). 키 없는 포즈가 있으면 그것을 키로. 없으면 선택 노드의 있는 채널·성분을 지금 포즈 값으로 키(홀드 키).
     /// </summary>
     public void SetKey()
     {
+        CancelInteraction();
         // 이모지를 보는 중이면 그 대상의 지금 값을 키한다(ViewportView.Emoji).
         if (ShownEmoji is not null)
         {
@@ -814,8 +715,12 @@ public sealed partial class ViewportView : Control
             values.Add((axis, PoseEdit.KeyValueFor(kind, mode, PoseEdit.Component(kind, start, axis), PoseEdit.Component(kind, posed, axis))));
         }
 
-        _overrides.Remove(key);
-        _pending.Remove((node, kind));
+        if (_pending.TryGetValue((node, kind), out var pending))
+        {
+            pending.ExceptWith(axes);
+            if (pending.Count == 0) _pending.Remove((node, kind));
+        }
+        if (!_pending.Keys.Any(p => p.Node == node)) _overrides.Remove(key);
         _editor.KeyComponents(motion.Name, node, kind, (float)Math.Max(0, SnapTime(EditTime)), values, DefaultTangent);
         PendingChanged?.Invoke(this, EventArgs.Empty);
         PoseKeyed?.Invoke(this, EventArgs.Empty);
@@ -937,7 +842,15 @@ public sealed partial class ViewportView : Control
     public bool IsPlaying => _clock.IsPlaying;
 
     /// <summary>축을 그릴 노드. null이면 안 그린다.</summary>
-    public string? SelectedNode { get; set; }
+    public string? SelectedNode
+    {
+        get;
+        set
+        {
+            if (field != value) CancelInteraction();
+            field = value;
+        }
+    }
 
     public Vec2 StageSize
     {
@@ -1005,6 +918,7 @@ public sealed partial class ViewportView : Control
 
     public void Bind(MotionEditor? editor, string? motionName)
     {
+        CancelInteraction();
         if (ReferenceEquals(_editor, editor))
         {
             DiscardPending(); // 같은 문서에서 모션을 바꾸는 것 — 버린 포즈도 이력에
@@ -1075,6 +989,7 @@ public sealed partial class ViewportView : Control
 
     public void SetRig(RigSchemaFile? rig)
     {
+        CancelInteraction();
         _rig = rig;
         _stage = rig is null ? null : BuiltinTuning.StageRig;
         PickSelectedObject();
@@ -1129,6 +1044,7 @@ public sealed partial class ViewportView : Control
 
     private void OnEditorChanged(object? sender, MotionChangedEventArgs e)
     {
+        CancelInteraction();
         _trailMotion = null;
         SyncDuration();
 
@@ -1709,6 +1625,7 @@ public sealed partial class ViewportView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (_interaction.Active) return;
         Focus();
         Point position = e.GetPosition(this);
 
@@ -1720,7 +1637,7 @@ public sealed partial class ViewportView : Control
             _panning = true;
             _panPointerStart = position;
             _panStart = _viewPan;
-            e.Pointer.Capture(this);
+            _interaction.Begin(e.Pointer);
             e.Handled = true;
             return;
         }
@@ -1736,7 +1653,7 @@ public sealed partial class ViewportView : Control
             if (TryStartEmojiDrag(position, e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control)))
             {
                 Pause();
-                e.Pointer.Capture(this);
+                _interaction.Begin(e.Pointer);
                 e.Handled = true;
             }
 
@@ -1749,7 +1666,7 @@ public sealed partial class ViewportView : Control
         if (!CleanPreview && ShowHandles && canPose && TryStartManipulation(position))
         {
             Pause();
-            e.Pointer.Capture(this);
+            _interaction.Begin(e.Pointer);
             e.Handled = true;
             return;
         }
@@ -1848,7 +1765,7 @@ public sealed partial class ViewportView : Control
         Point arm = drag == Drag.ScaleY ? yEnd : xEnd;
         _dragScaleDirection = new Vec2((float)(arm.X - center.X), (float)(arm.Y - center.Y));
         _dragStartState = pose.GetState(key);
-        _dragPendingBefore = CapturePending();
+        _dragPose = null;
         return true;
     }
 
@@ -1903,36 +1820,30 @@ public sealed partial class ViewportView : Control
                 return;
         }
 
-        _overrides[key] = next;
+        _dragPose = next;
         InvalidateVisual();
     }
 
     /// <summary>놓는 순간: Auto Key거나 그 시각에 이미 키가 있으면 키로, 아니면 키 없는 포즈로 남긴다.</summary>
     private void EndManipulation()
     {
-        MotionAsset? motion = EditMotion;
-        string? node = SelectedNode;
-
-        if (motion is null || node is null || !_overrides.TryGetValue(Prefix + node, out RectNodeState posed))
-        {
-            return;
-        }
+        if (_dragPose is not { } posed || EditMotion is not { } motion || SelectedNode is not { } node) return;
 
         (ChannelKind kind, List<Axis> axes) = ChangedAxes(_dragStartState, posed);
-
-        if (axes.Count == 0)
-        {
-            _overrides.Remove(Prefix + node);
-            InvalidateVisual();
-            return;
-        }
-
-        CommitPose(motion, node, kind, axes);
+        _dragPose = null;
+        if (axes.Count > 0) AsOneEdit(() => CommitPose(motion, node, kind, axes, posed));
     }
 
-    /// <summary>바뀐 포즈의 처리: Auto Key거나 그 시각에 이미 키가 있으면 키로, 아니면 키 없는 포즈로 남긴다.</summary>
-    private void CommitPose(MotionAsset motion, string node, ChannelKind kind, IReadOnlyList<Axis> axes)
+    private void CommitPose(MotionAsset motion, string node, ChannelKind kind, IReadOnlyList<Axis> axes, RectNodeState posed)
     {
+        _overrides[Prefix + node] = posed;
+        if (!_pending.TryGetValue((node, kind), out var pendingAxes))
+        {
+            pendingAxes = new HashSet<Axis>();
+            _pending[(node, kind)] = pendingAxes;
+        }
+        pendingAxes.UnionWith(axes);
+
         ChannelAsset? channel = motion.FindChannel(node, kind);
         float time = (float)SnapTime(EditTime);
         bool keyExists = channel is not null && axes.Any(a => channel.Get(a)?.Keys.Any(k => Math.Abs(k.T - time) <= MotionRules.Tolerance) == true);
@@ -1943,13 +1854,6 @@ public sealed partial class ViewportView : Control
             return;
         }
 
-        if (!_pending.TryGetValue((node, kind), out HashSet<Axis>? pendingAxes))
-        {
-            pendingAxes = new HashSet<Axis>();
-            _pending[(node, kind)] = pendingAxes;
-        }
-
-        pendingAxes.UnionWith(axes);
         PendingChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
@@ -1986,6 +1890,7 @@ public sealed partial class ViewportView : Control
     /// <summary>여러 성분을 한 번에(깊이 컨트롤러의 X·Y 배율처럼). 바뀐 성분만 키·키 없는 포즈가 된다.</summary>
     public void SetComponents(string node, ChannelKind kind, IReadOnlyList<(Axis Axis, float Value)> values)
     {
+        CancelInteraction();
         ArgumentNullException.ThrowIfNull(values);
         MotionAsset? motion = EditMotion;
         RectNodeTree? pose = CurrentPose();
@@ -2015,12 +1920,7 @@ public sealed partial class ViewportView : Control
             return;
         }
 
-        AsOneEdit(() =>
-        {
-            _overrides[key] = state;
-            InvalidateVisual();
-            CommitPose(motion, node, kind, changed);
-        });
+        AsOneEdit(() => CommitPose(motion, node, kind, changed, state));
     }
 
     /// <summary>채널 박스의 ● — 성분 하나를 지금 포즈 값으로 지금 키(마야 Key Selected). 없는 채널·성분은 생긴다.</summary>
@@ -2028,6 +1928,7 @@ public sealed partial class ViewportView : Control
 
     public void KeyComponents(string node, ChannelKind kind, IReadOnlyList<Axis> axes)
     {
+        CancelInteraction();
         if (MotionRules.ForbiddenNodes.Contains(node) || axes.Count == 0)
         {
             return;
@@ -2065,6 +1966,7 @@ public sealed partial class ViewportView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (!_interaction.Owns(e.Pointer)) return;
 
         if (_panning)
         {
@@ -2100,54 +2002,20 @@ public sealed partial class ViewportView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (!_interaction.Finish(e.Pointer)) return;
 
-        if (_panning)
+        try
         {
-            _panning = false;
-            e.Pointer.Capture(null);
-            e.Handled = true;
-            return;
+            if (_emojiPress) EndEmojiDrag();
+            else if (_drag != Drag.None) EndManipulation();
         }
-
-        if (_emojiPress)
+        finally
         {
-            EndEmojiDrag();
-            e.Pointer.Capture(null);
-            e.Handled = true;
-            return;
-        }
-
-        if (_drag != Drag.None)
-        {
-            Drag drag = _drag;
-
-            if (drag is Drag.MoveFree or Drag.MoveX or Drag.MoveY or Drag.Rotate or Drag.ScaleFree or Drag.ScaleX or Drag.ScaleY)
-            {
-                // 드래그 하나 = 되돌리기 한 칸: 키가 됐으면 문서 변화, 키 없는 포즈로 남았으면 포즈 변화(드래그 시작 때와 견줘)
-                PendingSnapshot before = _dragPendingBefore ?? CapturePending();
-                _dragPendingBefore = null;
-
-                if (_editor is null)
-                {
-                    EndManipulation();
-                }
-                else
-                {
-                    _editor.Batch(MotionChangeKind.Keys, () =>
-                    {
-                        EndManipulation();
-                        RecordPendingChange(before);
-                    });
-                }
-            }
-
-            _drag = Drag.None;
-            e.Pointer.Capture(null);
+            ResetDrag();
             e.Handled = true;
         }
     }
 
-    /// <summary>휠 = 커서를 축으로 확대·축소(한 칸 = ×1.15).</summary>
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
@@ -2211,7 +2079,7 @@ public sealed partial class ViewportView : Control
                 SetKey();
                 break;
             case Key.Escape:
-                DiscardPending();
+                if (!CancelInteraction()) DiscardPending();
                 break;
             default:
                 return;

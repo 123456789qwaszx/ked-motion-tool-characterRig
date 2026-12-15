@@ -103,7 +103,15 @@ public sealed class GraphEditorView : Control
     private double _regionEdge;
 
     /// <summary>마야 그래프 에디터의 툴: 선택(Q)·이동(W)·스케일(R). MMB 드래그는 툴과 무관하게 이동이다.</summary>
-    public GraphTool Tool { get; set; } = GraphTool.Select;
+    public GraphTool Tool
+    {
+        get;
+        set
+        {
+            if (field != value) CancelInteraction();
+            field = value;
+        }
+    } = GraphTool.Select;
 
     private readonly List<Point> _lasso = new();
     private GraphPoint _scalePivot;
@@ -182,7 +190,7 @@ public sealed class GraphEditorView : Control
 
         foreach (CurveRef curve in _selectedCurves)
         {
-            if (_flags.IsLocked(curve) || curve.Resolve(motion) is not { } component)
+            if (_flags.IsLocked(curve) || !_curves.Any(s => s.Curve == curve && s.Visible) || curve.Resolve(motion) is not { } component)
             {
                 continue;
             }
@@ -340,13 +348,14 @@ public sealed class GraphEditorView : Control
             _flags.Changed -= OnFlagsChanged;
             _flags = value;
             _flags.Changed += OnFlagsChanged;
-            InvalidateVisual();
+            OnFlagsChanged(this, EventArgs.Empty);
         }
     }
 
     private void OnFlagsChanged(object? sender, EventArgs e)
     {
-        _selection.RemoveWhere(k => _flags.IsLocked(k.Curve));
+        CancelInteraction();
+        PruneSelection();
         InvalidateVisual();
     }
 
@@ -480,8 +489,24 @@ public sealed class GraphEditorView : Control
     private readonly Dictionary<CurveRef, List<KeyAsset>> _preview = new();
     private readonly Dictionary<KeyRef, KeyAsset> _previewKeys = new();
 
+    private readonly PointerDrag _interaction;
+
+    public bool CancelInteraction() => _interaction.Cancel();
+
+    private void ResetDrag()
+    {
+        _dragMoved = false;
+        _preview.Clear();
+        _previewKeys.Clear();
+        _handleDrag.Clear();
+        _lasso.Clear();
+        _drag = Drag.None;
+        InvalidateVisual();
+    }
+
     public GraphEditorView()
     {
+        _interaction = new PointerDrag(this, ResetDrag);
         MinWidth = 200;
         MinHeight = 120;
         ClipToBounds = true;
@@ -493,6 +518,7 @@ public sealed class GraphEditorView : Control
 
     private void OnSelectionChanged(object? sender, EventArgs e)
     {
+        CancelInteraction();
         _selectedHandles.Clear();
         UpdateRegion();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
@@ -583,6 +609,7 @@ public sealed class GraphEditorView : Control
                 return;
             }
 
+            CancelInteraction();
             _selection.Changed -= OnSelectionChanged;
             _selection = value;
             _selection.Changed += OnSelectionChanged;
@@ -626,6 +653,7 @@ public sealed class GraphEditorView : Control
     /// <summary>편집기와 모션을 싣는다. 모션이 null이면 빈 그래프다. 커브 목록·선택이 새로 선다.</summary>
     public void Bind(IGraphEditor? editor, string? motionName)
     {
+        CancelInteraction();
         if (_editor is not null)
         {
             _editor.GraphChanged -= OnEditorChanged;
@@ -640,6 +668,10 @@ public sealed class GraphEditorView : Control
         }
 
         _selection.Clear();
+        _selectedCurves.Clear();
+        _selectedHandles.Clear();
+        _region = null;
+        _regionCurve = null;
         _curves.Clear();
         _buffer.Clear();
         _cameraFitted = false;
@@ -666,7 +698,8 @@ public sealed class GraphEditorView : Control
 
         if (changed)
         {
-            _selection.RemoveWhere(k => _curves.Any(c => c.Curve == k.Curve && !c.Visible));
+            CancelInteraction();
+            PruneSelection();
             CurvesChanged?.Invoke(this, EventArgs.Empty);
             InvalidateVisual();
         }
@@ -684,7 +717,8 @@ public sealed class GraphEditorView : Control
 
         if (!visible)
         {
-            _selection.RemoveWhere(k => k.Curve == curve);
+            CancelInteraction();
+            PruneSelection();
         }
 
         InvalidateVisual();
@@ -692,6 +726,7 @@ public sealed class GraphEditorView : Control
 
     private void OnEditorChanged(object? sender, EventArgs e)
     {
+        CancelInteraction();
         ReloadCurves();
         PruneSelection();
         UpdateRegion();
@@ -746,7 +781,11 @@ public sealed class GraphEditorView : Control
     private void PruneSelection()
     {
         _selection.Prune(Motion);
-        _selectedCurves.RemoveWhere(c => !_curves.Any(s => s.Curve == c));
+        if (_selection.Count == 0 && _selectedCurves.Count == 0 && _selectedHandles.Count == 0) return;
+        var editable = _curves.Where(s => s.Visible && !_flags.IsLocked(s.Curve)).Select(s => s.Curve).ToHashSet();
+        _selection.RemoveWhere(k => !editable.Contains(k.Curve));
+        _selectedCurves.IntersectWith(editable);
+        _selectedHandles.RemoveWhere(h => !_selection.Contains(h.Key));
     }
 
     /// <summary>보이는 커브 선 중 가장 가까운 것(6px 안). 잠긴 커브는 뺀다.</summary>
@@ -1455,6 +1494,7 @@ public sealed class GraphEditorView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (_interaction.Active) return;
         Focus();
 
         PointerPoint point = e.GetCurrentPoint(this);
@@ -1527,7 +1567,7 @@ public sealed class GraphEditorView : Control
         {
             _drag = Drag.Scrub;
             CurrentTime = Math.Max(0, SnapTime(ToGraph(position).T));
-            e.Pointer.Capture(this);
+            _interaction.Begin(e.Pointer);
             e.Handled = true;
             return;
         }
@@ -1555,7 +1595,7 @@ public sealed class GraphEditorView : Control
             BeginPreview(motion, new[] { handleKey.Curve });
             _dragStart = position;
             _dragMoved = false;
-            e.Pointer.Capture(this);
+            _interaction.Begin(e.Pointer);
             e.Handled = true;
             return;
         }
@@ -1672,7 +1712,7 @@ public sealed class GraphEditorView : Control
         _dragStart = position;
         _dragNow = position;
         _dragMoved = false;
-        e.Pointer.Capture(this);
+        _interaction.Begin(e.Pointer);
         InvalidateVisual();
         e.Handled = true;
     }
@@ -1810,6 +1850,7 @@ public sealed class GraphEditorView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (!_interaction.Owns(e.Pointer)) return;
 
         if (_drag == Drag.None)
         {
@@ -2135,6 +2176,7 @@ public sealed class GraphEditorView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (!_interaction.Finish(e.Pointer)) return;
 
         if (_drag == Drag.None)
         {
@@ -2143,7 +2185,6 @@ public sealed class GraphEditorView : Control
 
         Drag drag = _drag;
         _drag = Drag.None;
-        e.Pointer.Capture(null);
         MotionAsset? motion = Motion;
 
         try
@@ -2278,10 +2319,7 @@ public sealed class GraphEditorView : Control
         }
         finally
         {
-            _preview.Clear();
-            _previewKeys.Clear();
-            _dragMoved = false;
-            InvalidateVisual();
+            ResetDrag();
         }
 
         e.Handled = true;
@@ -2367,7 +2405,7 @@ public sealed class GraphEditorView : Control
                 DeleteSelection();
                 break;
             case Key.Escape:
-                ClearSelection();
+                if (!CancelInteraction()) ClearSelection();
                 break;
             case Key.D1 when ctrl:
                 SetTangentMode(TangentMode.Auto);

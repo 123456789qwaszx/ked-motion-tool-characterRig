@@ -376,8 +376,16 @@ public partial class MainWindow
                 editor.BeginGesture(MotionChangeKind.Keys);
             }
 
-            TweenAt(target, percent);
-            editor.GestureChanged();
+            try
+            {
+                TweenAt(target, percent);
+                editor.GestureChanged();
+            }
+            catch
+            {
+                editor.CancelGesture();
+                throw;
+            }
         });
     }
 

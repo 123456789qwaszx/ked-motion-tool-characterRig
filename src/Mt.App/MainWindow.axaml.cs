@@ -823,6 +823,7 @@ public partial class MainWindow : Window
 
     private void BindMotion(string? name)
     {
+        EndTweenDrag();
         _followSelection = true; // 모션을 바꾸면 다시 따라간다
         string? graphName = GraphMotionFor(name); // 모션이 없고 이모지를 골랐으면 그 타임라인
         _graph.Bind(_session.Editor, graphName);

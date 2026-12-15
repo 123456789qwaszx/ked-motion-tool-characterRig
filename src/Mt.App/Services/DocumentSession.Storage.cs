@@ -70,7 +70,7 @@ public sealed partial class DocumentSession
         string recovery = Offered();
         if (ExternallyChanged) throw new IOException("원본이 변경되었습니다. 다시 열어 주세요.");
         Load(recovery, DocumentPath);
-        _savedRevision = -1;
+        _savedStateId = -1;
         _ownRecovery = recovery;
         _recoveryVersion = VersionOf(recovery);
         SetStatus($"자동 저장본을 되살렸다: {Path.GetFileName(recovery)} — 저장해야 문서에 남는다.");
@@ -86,7 +86,7 @@ public sealed partial class DocumentSession
 
     public string? AutoSave()
     {
-        if (!IsDirty) return null;
+        if (Editor.InGesture || !IsDirty) return null;
         if (DocumentPath == null) Directory.CreateDirectory(RecoveryFolder);
         var primary = DocumentPath != null ? AutoSavePathFor(DocumentPath)
             : Path.Combine(RecoveryFolder, $"{Guid.NewGuid():N}.autosave.motion-authoring.json");
@@ -118,12 +118,13 @@ public sealed partial class DocumentSession
         {
             if (same && ExternallyChanged)
                 throw new IOException("원본이 외부에서 변경되거나 삭제됐습니다. 다른 이름으로 저장한 후 원본을 다시 여세요.");
+            Editor.EndGesture();
             RecordSchemaIfMissing();
             var json = MotionDocumentJson.Write(Editor.Document);
             AtomicFile.WriteAllText(target, json);
             _diskVersion = Hash(json);
             DocumentPath = target;
-            _savedRevision = Editor.Revision;
+            _savedStateId = Editor.StateId;
             UnknownKeys = Array.Empty<string>();
             ResetDelivery();
             SetStatus($"저장했다: {target}");

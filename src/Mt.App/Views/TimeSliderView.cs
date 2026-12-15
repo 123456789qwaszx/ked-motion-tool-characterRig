@@ -68,8 +68,26 @@ public sealed class TimeSliderView : Control
     private double _previewPivot;
     private ContextMenu? _menu;
 
+    private readonly PointerDrag _interaction;
+
+    public bool CancelInteraction() => _interaction.Cancel();
+
+    private void ResetDrag()
+    {
+        if (_drag == Drag.HoldScrub) _viewport?.EndHoldScrub();
+        _previewDelta = 0;
+        _previewFactor = 1;
+        _drag = Drag.None;
+        InvalidateVisual();
+    }
+
     public TimeSliderView()
     {
+        _interaction = new PointerDrag(this, ResetDrag);
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && CancelInteraction()) e.Handled = true;
+        };
         Height = SliderHeight;
         MinWidth = 120;
         ClipToBounds = true;
@@ -101,6 +119,7 @@ public sealed class TimeSliderView : Control
                 return;
             }
 
+            CancelInteraction();
             if (_viewport is not null)
             {
                 _viewport.TimeChanged -= OnViewportChanged;
@@ -146,6 +165,7 @@ public sealed class TimeSliderView : Control
 
     public void Bind(MotionEditor? editor, string? motionName)
     {
+        CancelInteraction();
         if (_editor is not null)
         {
             _editor.Changed -= OnEditorChanged;
@@ -163,7 +183,11 @@ public sealed class TimeSliderView : Control
         InvalidateVisual();
     }
 
-    private void OnEditorChanged(object? sender, MotionChangedEventArgs e) => InvalidateVisual();
+    private void OnEditorChanged(object? sender, MotionChangedEventArgs e)
+    {
+        CancelInteraction();
+        InvalidateVisual();
+    }
 
     private void OnViewportChanged(object? sender, EventArgs e) => InvalidateVisual();
 
@@ -469,6 +493,7 @@ public sealed class TimeSliderView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (_interaction.Active) return;
         Focus();
         PointerPoint point = e.GetCurrentPoint(this);
         Point position = point.Position;
@@ -502,7 +527,7 @@ public sealed class TimeSliderView : Control
                 _viewport.HoldScrubTo(SnapTime(t));
             }
 
-            e.Pointer.Capture(this);
+            _interaction.Begin(e.Pointer);
             e.Handled = true;
             return;
         }
@@ -519,7 +544,7 @@ public sealed class TimeSliderView : Control
                 _drag = Drag.ScaleEnd;
                 _previewPivot = selected.Start;
                 _previewFactor = 1;
-                e.Pointer.Capture(this);
+                _interaction.Begin(e.Pointer);
                 e.Handled = true;
                 return;
             }
@@ -529,7 +554,7 @@ public sealed class TimeSliderView : Control
                 _drag = Drag.ScaleStart;
                 _previewPivot = selected.End + Frame;
                 _previewFactor = 1;
-                e.Pointer.Capture(this);
+                _interaction.Begin(e.Pointer);
                 e.Handled = true;
                 return;
             }
@@ -549,7 +574,7 @@ public sealed class TimeSliderView : Control
             _viewport.ScrubTo(SnapTime(t));
         }
 
-        e.Pointer.Capture(this);
+        _interaction.Begin(e.Pointer);
         e.Handled = true;
         InvalidateVisual();
     }
@@ -557,6 +582,7 @@ public sealed class TimeSliderView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (!_interaction.Owns(e.Pointer)) return;
 
         if (_drag == Drag.None || _viewport is null)
         {
@@ -603,6 +629,7 @@ public sealed class TimeSliderView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (!_interaction.Finish(e.Pointer)) return;
 
         if (_drag == Drag.None)
         {
@@ -611,7 +638,6 @@ public sealed class TimeSliderView : Control
 
         Drag drag = _drag;
         _drag = Drag.None;
-        e.Pointer.Capture(null);
 
         try
         {
@@ -666,9 +692,7 @@ public sealed class TimeSliderView : Control
         }
         finally
         {
-            _previewDelta = 0;
-            _previewFactor = 1;
-            InvalidateVisual();
+            ResetDrag();
         }
 
         e.Handled = true;

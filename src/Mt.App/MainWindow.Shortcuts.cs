@@ -32,6 +32,12 @@ public partial class MainWindow
         bool alt = mods == KeyModifiers.Alt;
         bool shift = mods == KeyModifiers.Shift;
 
+        if (none && e.Key == Key.Escape && CancelActiveEdit())
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (none && e.Key == Key.Space)
         {
             if (!_spaceHeld) ToggleHoveredPanel();
@@ -137,15 +143,29 @@ public partial class MainWindow
     private bool InsideGraph(object? source)
         => source is Visual v && (ReferenceEquals(v, _graph) || v.FindAncestorOfType<GraphEditorView>() is not null);
 
+    // 단축키는 포커스를 가진 컨트롤보다 먼저 도착한다. 툴바도 같은 취소 경로를 쓴다.
+    private bool CancelActiveEdit()
+    {
+        bool cancelled = _graph.CancelInteraction() | _viewport.CancelInteraction()
+            | _dope.CancelInteraction() | _timeSlider.CancelInteraction();
+        if (!_session.Editor.InGesture) return cancelled;
+
+        _session.Editor.CancelGesture();
+        RefreshTweenNote();
+        return true;
+    }
+
     /// <summary>되돌리기 — Ctrl+Z와 툴바의 한 경로. 뷰포트가 포즈를 든 채 스크럽 중이면 그것부터 놓는다.</summary>
     private void UndoCommand()
     {
+        if (CancelActiveEdit()) return;
         _viewport.EndHoldScrub();
         Guard("되돌리기", _session.Editor.Undo);
     }
 
     private void RedoCommand()
     {
+        if (CancelActiveEdit()) return;
         _viewport.EndHoldScrub();
         Guard("다시하기", _session.Editor.Redo);
     }

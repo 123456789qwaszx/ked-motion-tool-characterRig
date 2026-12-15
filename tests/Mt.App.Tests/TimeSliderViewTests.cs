@@ -39,6 +39,26 @@ public class TimeSliderViewTests
     private static IReadOnlyList<KeyAsset> Keys(MotionEditor editor) => Y.Resolve(editor.Document.Find("nod")!)!.Keys;
 
     [Fact]
+    public void EscCancelsRangeMoveBeforeRelease() => HeadlessUi.Run(() =>
+    {
+        var (window, slider, _, editor) = Show();
+        try
+        {
+            slider.SelectedRange = (5 * Frame, 10 * Frame);
+            Point grab = At(window, slider, 7 * Frame);
+            Point drop = At(window, slider, 9 * Frame);
+            long before = editor.Revision;
+            window.MouseDown(grab, MouseButton.Middle);
+            window.MouseMove(drop, RawInputModifiers.MiddleMouseButton);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.MouseUp(drop, MouseButton.Middle);
+            Assert.Equal(before, editor.Revision);
+            Assert.Equal(5 * Frame, slider.SelectedRange!.Value.Start, 6);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void 클릭은_스크럽이고_눈금은_재생_범위를_꽉_채운다() => HeadlessUi.Run(() =>
     {
         (Window window, TimeSliderView slider, ViewportView viewport, _) = Show();

@@ -86,6 +86,25 @@ public class DopeSheetViewTests
     });
 
     [Fact]
+    public void EscCancelsBlockMoveBeforeRelease() => HeadlessUi.Run(() =>
+    {
+        var (window, view, editor) = Show();
+        try
+        {
+            Point p = BlockAt(window, view, 2, 1);
+            Point to = new(p.X + 0.1 * view.PixelsPerSecond, p.Y);
+            long before = editor.Revision;
+            window.MouseDown(p, MouseButton.Left);
+            window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.MouseUp(to, MouseButton.Left);
+            Assert.Equal(before, editor.Revision);
+            Assert.Single(view.Selection);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void 블록_드래그는_놓을_때_시간_이동_한_번이다() => HeadlessUi.Run(() =>
     {
         (Window window, DopeSheetView view, MotionEditor editor) = Show();
