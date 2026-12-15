@@ -38,9 +38,6 @@ public partial class MainWindow
 
     internal ClipTimelineView Timeline => _timeline;
 
-    /// <summary>테스트 손잡이 — 가운데 아래 탭 번호.</summary>
-    internal int EditorTab => _editorTabs.SelectedIndex;
-
     /// <summary>테스트 손잡이 — 가운데 아래의 탭(0 그래프 · 1 도프 시트)과 오른쪽의 탭(0 채널 박스 · 1 씬 · 2 모션 · 3 클립)을 누른 것과 같다.</summary>
     internal void ShowTabsFromForm(int? editor = null, int? inspector = null)
     {
@@ -425,13 +422,6 @@ public partial class MainWindow
     }
 
     // ── 블록 인스펙터 — 타임라인에서 고른 블록의 값 ─────────────────────
-
-    /// <summary>테스트 손잡이 — 블록 인스펙터의 숫자 칸(라벨로 찾는다). 없으면 null.</summary>
-    internal TextBox? ClipBlockBox(string label)
-        => _clipBlock.Children.OfType<Panel>().SelectMany(p => p.Children.OfType<TextBox>()).FirstOrDefault(b => Equals(b.Tag, label));
-
-    /// <summary>테스트 손잡이 — 블록 인스펙터의 줄 수.</summary>
-    internal int ClipBlockRows => _clipBlock.Children.Count;
 
     /// <summary>
     /// 고른 블록을 고친다 — 인스펙터의 모든 칸이 지나는 한 길(되돌리기 한 칸). 시작 시각이 바뀌어 번호가 달라져도 선택이 따라간다.

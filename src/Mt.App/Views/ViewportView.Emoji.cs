@@ -1523,14 +1523,6 @@ public sealed partial class ViewportView
         return true;
     }
 
-    /// <summary>테스트 손잡이 — 그 자리(루트 공간)를 끌지 않고 누른다.</summary>
-    internal bool ClickEmojiForTest(Vec2 root)
-    {
-        bool pressed = TryStartEmojiDrag(ToScreen(root));
-        EndEmojiDrag();
-        return pressed;
-    }
-
     /// <summary>테스트 손잡이 — 리그의 그림이 보이는 사각형의 가운데(루트 공간).</summary>
     internal Vec2? EmojiRigCenter(string rig)
     {

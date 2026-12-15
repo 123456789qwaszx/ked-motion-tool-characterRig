@@ -341,12 +341,4 @@ public partial class MainWindow
         get => _inspectorTabs.SelectedIndex;
         set => _inspectorTabs.SelectedIndex = value;
     }
-
-    internal Window? SettingsWindow => _settingsWindow;
-
-    internal Window? ShortcutsWindow => _shortcutsWindow;
-
-    internal void OpenSettingsFromMenu() => OpenSettings();
-
-    internal void OpenShortcutsFromMenu() => OpenShortcuts();
 }

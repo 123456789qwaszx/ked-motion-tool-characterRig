@@ -155,9 +155,6 @@ public partial class MainWindow : Window
     private readonly CheckBox _objVisible = new() { Content = "보이기", FontSize = 11 };
     private readonly TextBox _objId = new() { FontSize = 11, Width = 90 };
     private readonly TextBox _objCharacter = new() { FontSize = 11, Width = 90, PlaceholderText = "(기본값)" };
-
-    /// <summary>테스트 손잡이 — "씬" 탭의 배역 키 칸.</summary>
-    internal TextBox ObjectCharacterBox => _objCharacter;
     private readonly TextBlock _objSummary = new() { FontSize = 11, Opacity = 0.8, TextWrapping = TextWrapping.Wrap };
     private readonly Expander _placementExpander = new() { Header = "시작 배치", FontSize = 11, IsExpanded = false };
     private readonly Expander _cameraExpander = new() { Header = "카메라(샷)", FontSize = 11, IsExpanded = false };
@@ -369,8 +366,6 @@ public partial class MainWindow : Window
     internal ViewportView Viewport => _viewport;
 
     internal TimeSliderView TimeSlider => _timeSlider;
-
-    internal RangeSliderView RangeSlider => _rangeSlider;
 
     internal DopeSheetView Dope => _dope;
 
@@ -1206,8 +1201,6 @@ public partial class MainWindow : Window
             RebuildHierarchy();
         }
     }
-
-    internal IReadOnlyCollection<string> CollapsedChannelBoxGroups => _collapsedGroups;
 
     // ── 문서·목록 갱신 ─────────────────────────────────────────────────
 

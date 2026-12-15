@@ -15,14 +15,6 @@ namespace Mt.App;
 // 채널 박스 탭 — 고른 노드 · 컨트롤러의 값을 보이고, 값을 넣으면 지금 시각에 키가 된다(마야 채널 박스).
 public partial class MainWindow
 {
-    /// <summary>테스트 손잡이 — 채널 박스 칸에 값을 넣고 Enter.</summary>
-    internal void SetChannelBoxValue(ChannelKind kind, Axis axis, string text) => CommitChannelBox(kind, axis, text);
-
-    /// <summary>테스트 손잡이 — 채널 박스 칸의 글자.</summary>
-    internal string ChannelBoxValue(ChannelKind kind, Axis axis) => _channelBoxRows[(kind, axis)].Box.Text ?? "";
-
-    /// <summary>테스트 손잡이 — 채널 박스 ●(이 성분을 지금 키).</summary>
-    internal void KeyChannelBoxComponent(ChannelKind kind, Axis axis) => KeyChannelBox(kind, axis);
 
     /// <summary>채널 박스가 보여 주는 노드.</summary>
     internal string? ChannelBoxNode => _viewport.SelectedNode;
