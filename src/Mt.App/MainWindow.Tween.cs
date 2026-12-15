@@ -21,7 +21,7 @@ namespace Mt.App;
 //   이모지 — 고른 그림들(없으면 이모지 전체)의 자리 · 크기 · 회전 · 투명도. 그래프에서 곡선을 골랐으면 그 가운데 그것만.
 //   캐릭터 모션(T4) — 고른 컨트롤러(뷰포트 · 하이어아키 · 아웃라이너)의 곡선. "모션 전체에"를 켜면 모션의 곡선 전부(포즈 전체).
 //     그래프에서 곡선을 골랐으면 그것만.
-//     키 없는 포즈가 있으면 버린다 — 트윈이 그 프레임에 키를 놓으니 그 키가 포즈다(되돌리면 포즈도 돌아온다).
+//     키를 놓은 축만 미확정 포즈에서 뺀다.
 // 앞이나 뒤에 키가 없는 곡선은 건너뛴다. 그림 바꾸기는 계단 값이라 뺀다.
 public partial class MainWindow
 {
@@ -248,7 +248,8 @@ public partial class MainWindow
         {
             List<CurveRef> picked = curves.Where(_graph.SelectedCurves.Contains).ToList();
             float time = (float)TimeSnap.Snap(Math.Clamp(seconds, 0, motion.Duration), 1.0 / TimeSnap.FramesPerSecond);
-            return new TweenTarget(motion, picked.Count > 0 ? picked : curves, time, label, picked.Count > 0);
+            var editable = (picked.Count > 0 ? picked : curves).Where(c => !_flags.IsLocked(c)).ToList();
+            return new TweenTarget(motion, editable, time, label, picked.Count > 0);
         }
 
         if (_workMode == WorkMode.Emoji)
@@ -274,7 +275,7 @@ public partial class MainWindow
                 string.Join(" · ", targets.Select(t => t.Length == 0 ? EmojiWords.WholeEmoji : t)));
         }
 
-        if (_graph.MotionName is not { } name || EmojiAsset.IsTimelineName(name, out _) || _session.Editor.Document.Find(name) is not { } bound)
+        if (_viewport.ClipName is not null || _graph.MotionName is not { } name || EmojiAsset.IsTimelineName(name, out _) || _session.Editor.Document.Find(name) is not { } bound)
         {
             why = "모션을 고른다 — 클립을 보는 중에는 쓰지 않는다(키는 모션에 놓인다).";
             return null;
@@ -286,7 +287,7 @@ public partial class MainWindow
 
         if (_tweenWhole.IsChecked == true)
         {
-            return Make(bound, all, _viewport.Time, $"모션 {name} · 전체");
+            return Make(bound, all, _viewport.EditTime, $"모션 {name} · 전체");
         }
 
         if (SelectedControllerOf(bound) is { } controller)
@@ -298,15 +299,15 @@ public partial class MainWindow
                 own.Add(depthY);
             }
 
-            return Make(bound, all.Where(own.Contains).ToList(), _viewport.Time, $"모션 {name} · {controller.Label}");
+            return Make(bound, all.Where(own.Contains).ToList(), _viewport.EditTime, $"모션 {name} · {controller.Label}");
         }
 
         if (_viewport.SelectedNode is { } node)
         {
-            return Make(bound, all.Where(c => c.Node == node).ToList(), _viewport.Time, $"모션 {name} · {node}");
+            return Make(bound, all.Where(c => c.Node == node).ToList(), _viewport.EditTime, $"모션 {name} · {node}");
         }
 
-        return Make(bound, all, _viewport.Time, $"모션 {name} · 전체");
+        return Make(bound, all, _viewport.EditTime, $"모션 {name} · 전체");
     }
 
     /// <summary>대상의 한 줄 — 무엇에, 어느 키와 어느 키 사이에 놓이는가. 놓일 곳이 없으면 그 까닭.</summary>
@@ -338,7 +339,9 @@ public partial class MainWindow
             static string Frame(double seconds) => Math.Round(TimeSnap.ToFrames(seconds)).ToString(CultureInfo.InvariantCulture);
             string scope = target.Picked ? "그래프에서 고른 곡선 " : "곡선 ";
             ready = between.Count > 0;
-            _tweenNote.Text = ready
+            _tweenNote.Text = target.Curves.Count == 0
+                ? $"{target.Label}  |  편집할 곡선이 없습니다. 키와 잠금 상태를 확인하세요."
+                : ready
                 ? $"{target.Label}  |  {Frame(target.Time)}fr에 — 앞 키 {Frame(between.Max(b => b.Before))}fr ↔ 뒤 키 {Frame(between.Min(b => b.After))}fr  |  {scope}{between.Count}개"
                 : $"{target.Label}  |  {Frame(target.Time)}fr의 앞과 뒤에 키가 있는 곡선이 없다 — 두 키 사이의 프레임으로 간다";
         }
@@ -348,21 +351,16 @@ public partial class MainWindow
         _tweenWhole.IsVisible = _workMode != WorkMode.Emoji;
     }
 
-    /// <summary>트윈을 놓는다 — 캐릭터 모션에서 키 없는 포즈가 있으면 먼저 버린다(같은 칸에 붙는다).</summary>
     private void TweenAt(TweenTarget target, double percent)
     {
-        if (_workMode != WorkMode.Emoji && _viewport.HasPending)
-        {
-            _viewport.DiscardPending();
-        }
-
-        _session.Editor.TweenKeys(target.Motion.Name, target.Curves, target.Time, percent / 100.0, DefaultTangent);
+        var written = _session.Editor.TweenKeys(target.Motion.Name, target.Curves, target.Time, percent / 100.0, DefaultTangent);
+        if (_workMode != WorkMode.Emoji) _viewport.AcceptTween(written);
     }
 
     /// <summary>슬라이더를 끄는 중 — 끄는 조작을 열고(처음에만) 그 값으로 키를 놓아 보인다.</summary>
     private void PreviewTween(double percent)
     {
-        if (TweenTargetNow(out _) is not { Curves.Count: > 0 } target)
+        if (!_tweenSlider.IsEnabled || TweenTargetNow(out _) is not { Curves.Count: > 0 } target)
         {
             return;
         }
@@ -414,7 +412,7 @@ public partial class MainWindow
             _tweenSetting = false;
         }
 
-        if (TweenTargetNow(out _) is { Curves.Count: > 0 } target)
+        if (_tweenButtons.IsEnabled && TweenTargetNow(out _) is { Curves.Count: > 0 } target)
         {
             Guard("트윈", () => _session.Editor.Batch(MotionChangeKind.Keys, () => TweenAt(target, percent)));
             RefreshTweenNote();

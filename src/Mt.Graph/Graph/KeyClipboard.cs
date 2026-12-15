@@ -21,6 +21,21 @@ public sealed class KeyClipboard
 
     public int Count => Items.Sum(i => i.Keys.Count);
 
+    /// <summary>대상부터 짝지은 다음 잠긴 축을 뺀다. 빠진 축 때문에 붙일 순서나 기준 시각이 바뀌면 안 된다.</summary>
+    public KeyClipboard ForPaste(CurveFlags flags, IReadOnlyList<CurveRef>? targets = null)
+    {
+        if (targets is not { Count: > 0 } && flags.Locked.Count == 0) return this;
+        return new KeyClipboard(MapTargets(targets).Where(item => !flags.IsLocked(item.Curve)).ToList(), Origin);
+    }
+
+    internal IEnumerable<(CurveRef Curve, IReadOnlyList<KeyAsset> Keys)> MapTargets(IReadOnlyList<CurveRef>? targets)
+    {
+        if (targets is not { Count: > 0 } || Items.Count == 0) return Items;
+        return Items.Count == 1
+            ? targets.Select(t => (t, Items[0].Keys))
+            : Items.Zip(targets, (item, target) => (target, item.Keys));
+    }
+
     /// <summary>선택을 복사한다. 키가 하나도 없으면 null.</summary>
     public static KeyClipboard? Copy(MotionAsset motion, IEnumerable<KeyRef> keys)
     {

@@ -1,6 +1,7 @@
 using Ked.Presentation.Core;
 using Mt.Authoring.Editing;
 using Mt.Authoring.Model;
+using Mt.Authoring.Graph;
 using Mt.Authoring.Preview;
 
 namespace Mt.App.Views;
@@ -12,6 +13,29 @@ public sealed partial class ViewportView
     {
         CancelInteraction();
         if (HasPending) WithPendingHistory(ClearPending);
+    }
+
+    // 실제 키를 쓴 축만 임시 포즈에서 뺀다. MMB로 든 포즈는 한 벌이다.
+    internal void AcceptTween(IReadOnlyList<CurveRef> written)
+    {
+        if (!HasPending || written.Count == 0) return;
+        WithPendingHistory(() =>
+        {
+            _held = null;
+            _holdScrub = false;
+            foreach (var curve in written) RemovePendingAxis(curve);
+            PendingChanged?.Invoke(this, EventArgs.Empty);
+            InvalidateVisual();
+        });
+    }
+
+    private void RemovePendingAxis(CurveRef curve)
+    {
+        var id = (curve.Node, curve.Kind);
+        if (!_pending.TryGetValue(id, out var axes)) return;
+        axes.Remove(curve.Axis);
+        if (axes.Count == 0) _pending.Remove(id);
+        if (!_pending.Keys.Any(p => p.Node == curve.Node)) _overrides.Remove(Prefix + curve.Node);
     }
 
     private void ClearPending()

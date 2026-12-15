@@ -13,6 +13,9 @@ public sealed class CurveFlags
 
     public bool IsLocked(CurveRef curve) => _locked.Contains(curve);
 
+    public List<KeyRef> Editable(IEnumerable<KeyRef> keys)
+        => keys.Where(k => !IsLocked(k.Curve)).ToList();
+
     public bool IsMuted(CurveRef curve) => _muted.Contains(curve);
 
     public IReadOnlyCollection<CurveRef> Locked => _locked;

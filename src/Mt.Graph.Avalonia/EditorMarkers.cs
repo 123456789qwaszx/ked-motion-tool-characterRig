@@ -16,6 +16,9 @@ public static class EditorMarkers
     public static string Stamp(double time, TimeDisplay display)
         => TimeText.Format(time, display) + (display == TimeDisplay.Frames ? "f" : "");
 
+    public static string Collision(float time, TimeDisplay display)
+        => $"{Stamp(time, display)} · 같은 축에 키가 겹칩니다 · 놓으면 취소";
+
     private static readonly Pen BracketPen = new(Brushes.LightGray, 1.5);
 
     public static void Brackets(DrawingContext context, Rect ruler, double start, double end)

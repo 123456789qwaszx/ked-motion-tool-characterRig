@@ -684,8 +684,10 @@ public sealed partial class MotionEditor : IGraphEditor
         ArgumentNullException.ThrowIfNull(keys);
         MotionAsset motion = Require(name);
         List<KeyRef> list = keys.ToList();
+        var edits = KeyOps.Move(motion, list, deltaSeconds, snap);
+        if (edits.Count == 0) return [];
         var result = KeyOps.ResultingTimes(motion, list, t => t + deltaSeconds, snap);
-        SetKeysMany(name, KeyOps.Move(motion, list, deltaSeconds, snap));
+        SetKeysMany(name, edits);
         return result;
     }
 
@@ -695,8 +697,10 @@ public sealed partial class MotionEditor : IGraphEditor
         ArgumentNullException.ThrowIfNull(keys);
         MotionAsset motion = Require(name);
         List<KeyRef> list = keys.ToList();
+        var edits = KeyOps.Scale(motion, list, pivotSeconds, factor, snap);
+        if (edits.Count == 0) return [];
         var result = KeyOps.ResultingTimes(motion, list, t => pivotSeconds + (t - pivotSeconds) * factor, snap);
-        SetKeysMany(name, KeyOps.Scale(motion, list, pivotSeconds, factor, snap));
+        SetKeysMany(name, edits);
         return result;
     }
 
@@ -706,16 +710,18 @@ public sealed partial class MotionEditor : IGraphEditor
         ArgumentNullException.ThrowIfNull(keys);
         MotionAsset motion = Require(name);
         List<KeyRef> list = keys.ToList();
+        var edits = KeyOps.Duplicate(motion, list, offsetSeconds, snap);
+        if (edits.Count == 0) return [];
         var result = KeyOps.ResultingTimes(motion, list, t => t + offsetSeconds, snap);
-        SetKeysMany(name, KeyOps.Duplicate(motion, list, offsetSeconds, snap));
+        SetKeysMany(name, edits);
         return result;
     }
 
     /// <summary>마야 Add/Remove Inbetween — <paramref name="atSeconds"/> 뒤의 키를 전부 민다(한 번의 조작). 바뀐 것이 없으면 false.</summary>
-    public bool ShiftKeysAfter(string name, float atSeconds, float deltaSeconds)
+    public bool ShiftKeysAfter(string name, float atSeconds, float deltaSeconds, CurveFlags? flags = null)
     {
         MotionAsset motion = Require(name);
-        var edits = TimeSliderOps.Inbetween(motion, atSeconds, deltaSeconds);
+        var edits = TimeSliderOps.Inbetween(motion, atSeconds, deltaSeconds, flags);
 
         if (edits.Count == 0)
         {

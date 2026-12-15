@@ -67,13 +67,50 @@ public class KeyOpsTests
     }
 
     [Fact]
-    public void 움직인_키가_닿은_자리의_키는_사라진다_움직인_키가_이긴다()
+    public void 같은_축에_키가_겹치면_이동과_복제를_거부한다()
     {
-        var edits = KeyOps.Move(Nod(), new[] { new KeyRef(Y, 1) }, 0.3f);
-        List<KeyAsset> keys = edits[0].Keys.OrderBy(k => k.T).ToList();
+        var keys = new[] { new KeyRef(Y, 1) };
+        Assert.Empty(KeyOps.Move(Nod(), keys, 0.3f));
+        Assert.Empty(KeyOps.Duplicate(Nod(), keys, 0.3f));
+        Assert.Empty(KeyOps.Move(Nod(), keys, 0.29995f));
+        Assert.Empty(KeyOps.Move(Nod(), keys, 0.29f, t => (float)TimeSnap.Snap(t, 1d / 30)));
+        Assert.Empty(KeyOps.Scale(Nod(), new[] { new KeyRef(Y, 0), new KeyRef(Y, 1) }, 0, 0.0001f));
+        Assert.Single(KeyOps.Move(Nod(), keys, 0.4f)); // 순서를 바꿔도 겹치지 않으면 허용
+    }
 
-        Assert.Equal(2, keys.Count);
-        Assert.Equal(-18f, keys[1].V); // 0.6의 끝 키(0)가 아니라 옮겨 온 키(-18)
+    [Fact]
+    public void 한_축에서만_충돌해도_다른_축과_이력을_보존한다()
+    {
+        var editor = new MotionEditor(Fixtures.NodBowDocument());
+        var x = Y with { Axis = Axis.X };
+        editor.SetKeys("nod", x.Node, x.Kind, x.Axis, new[] { Fixtures.Key(0f, 2f) });
+        long before = editor.Revision;
+        var selected = new[] { new KeyRef(x, 0), new KeyRef(Y, 1) };
+        Assert.Empty(editor.MoveKeys("nod", selected, .3f));
+        Assert.Equal(before, editor.Revision);
+        Assert.Equal(0f, x.Resolve(editor.Document.Find("nod")!)!.Keys[0].T);
+        Assert.Equal(3, Y.Resolve(editor.Document.Find("nod")!)!.Keys.Count);
+        Assert.Equal(2, editor.MoveKeys("nod", selected, .1f).Count);
+        Assert.Equal(before + 1, editor.Revision);
+        editor.Undo();
+        Assert.Equal(0f, x.Resolve(editor.Document.Find("nod")!)!.Keys[0].T);
+    }
+
+    [Fact]
+    public void 붙여넣기는_대상_짝을_정한_뒤_잠긴_축만_뺀다()
+    {
+        var x = Y with { Axis = Axis.X };
+        var z = Y with { Axis = Axis.Z };
+        var motion = Nod();
+        motion.Channels[0].X = new ComponentCurve { Keys = [Fixtures.Key(.2f, 3f)] };
+        var copied = KeyClipboard.Copy(motion, new[] { new KeyRef(x, 0), new KeyRef(Y, 1) })!;
+        var flags = new CurveFlags();
+        flags.SetLocked(Y, true);
+        var mapped = copied.ForPaste(flags, new[] { Y, z });
+        var item = Assert.Single(mapped.Items);
+        Assert.Equal(z, item.Curve);
+        Assert.Equal(-18f, Assert.Single(item.Keys).V);
+        Assert.Equal(.2f, mapped.Origin);
     }
 
     [Fact]

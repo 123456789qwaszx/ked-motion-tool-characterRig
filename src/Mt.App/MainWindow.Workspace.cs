@@ -163,16 +163,11 @@ public partial class MainWindow
                 throw new InvalidOperationException("여러 키는 +=2f 또는 -=0.1s처럼 입력하세요.");
             double delta = relative ? (text[0] == '-' ? -t : t) : t - keys[0].Resolve(m)!.T;
             if (Math.Abs(delta) < MotionRules.Tolerance) return;
-            var selected = keys.ToHashSet();
-            foreach (var k in keys)
-            {
-                var curve = k.Curve.Resolve(m)!;
-                double target = k.Resolve(m)!.T + delta;
-                if (_flags.IsLocked(k.Curve) || target < -MotionRules.Tolerance || target > m.Duration + MotionRules.Tolerance ||
-                    curve.Keys.Where((_, i) => !selected.Contains(new KeyRef(k.Curve, i))).Any(x => Math.Abs(x.T - target) < MotionRules.Tolerance))
-                    throw new InvalidOperationException("잠금, 범위 또는 기존 키와의 충돌을 확인하세요.");
-            }
+            if (keys.Any(k => _flags.IsLocked(k.Curve) || k.Resolve(m) is not { } key ||
+                key.T + delta < -MotionRules.Tolerance || key.T + delta > m.Duration + MotionRules.Tolerance))
+                throw new InvalidOperationException("잠금 또는 모션 범위를 확인하세요.");
             var moved = _session.Editor.MoveKeys(m.Name, keys, (float)delta);
+            if (moved.Count == 0) throw new InvalidOperationException("같은 축에 키가 겹쳐 이동하지 않았습니다.");
             _selection.Set(moved.Select(x => new KeyRef(x.Curve,
                 x.Curve.Resolve(m)!.Keys.FindIndex(k => Math.Abs(k.T - x.T) <= MotionRules.Tolerance))).Where(k => k.Index >= 0));
         });

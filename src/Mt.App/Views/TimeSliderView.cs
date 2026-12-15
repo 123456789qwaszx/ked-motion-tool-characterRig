@@ -230,6 +230,8 @@ public sealed class TimeSliderView : Control
 
     // ── 범위 명령 (RMB 메뉴 · 테스트) ────────────────────────────────
 
+    public CurveFlags Flags { get; set; } = new();
+
     /// <summary>범위의 키, 범위가 없으면 현재 프레임의 키.</summary>
     public List<KeyRef> KeysInScope()
     {
@@ -238,9 +240,9 @@ public sealed class TimeSliderView : Control
             return new List<KeyRef>();
         }
 
-        return SelectedRange is { } r
+        return Flags.Editable(SelectedRange is { } r
             ? TimeSliderOps.KeysBetween(motion, r.Start, r.End)
-            : TimeSliderOps.KeysAt(motion, Clock?.Time ?? 0);
+            : TimeSliderOps.KeysAt(motion, Clock?.Time ?? 0));
     }
 
     public bool CopyScopeKeys()
@@ -285,6 +287,8 @@ public sealed class TimeSliderView : Control
             return false;
         }
 
+        clipboard = clipboard.ForPaste(Flags);
+        if (clipboard.Count == 0) return false;
         float at = (float)SnapTime(Clock?.Time ?? 0);
         List<KeyRef> pasted = _editor.PasteKeys(_motionName, clipboard, at, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null);
         _selection.Set(pasted);
@@ -307,8 +311,7 @@ public sealed class TimeSliderView : Control
             return false;
         }
 
-        _editor.SetKeysMany(_motionName, KeyOps.Move(motion, offGrid, 0f, t => (float)ToFrameTime(t)));
-        return true;
+        return _editor.MoveKeys(_motionName, offGrid, 0f, t => (float)ToFrameTime(t)).Count > 0;
     }
 
     /// <summary>마야 "Set Range to › Selection" — 재생 범위를 빨간 선택으로.</summary>
@@ -649,7 +652,7 @@ public sealed class TimeSliderView : Control
                 case Drag.SelectRange:
                     if (SelectedRange is { } picked && Motion is { } motion && Math.Abs(picked.End - picked.Start) < 1e-9)
                     {
-                        _selection.Set(TimeSliderOps.KeysAt(motion, picked.Start));
+                        _selection.Set(Flags.Editable(TimeSliderOps.KeysAt(motion, picked.Start)));
                     }
 
                     break;
@@ -657,13 +660,10 @@ public sealed class TimeSliderView : Control
                 case Drag.MoveRange:
                     if (SelectedRange is { } r && _editor is not null && _motionName is not null && Motion is { } m && Math.Abs(_previewDelta) > 1e-9)
                     {
-                        List<KeyRef> keys = TimeSliderOps.KeysBetween(m, r.Start, r.End);
+                        List<KeyRef> keys = Flags.Editable(TimeSliderOps.KeysBetween(m, r.Start, r.End));
                         float delta = (float)_previewDelta;
 
-                        if (keys.Count > 0)
-                        {
-                            _editor.MoveKeys(_motionName, keys, delta, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null);
-                        }
+                        if (keys.Count > 0 && _editor.MoveKeys(_motionName, keys, delta, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null).Count == 0) break;
 
                         SelectedRange = (Math.Max(0, r.Start + delta), Math.Max(0, r.End + delta));
                     }
@@ -674,12 +674,9 @@ public sealed class TimeSliderView : Control
                 case Drag.ScaleEnd:
                     if (SelectedRange is { } sr && _editor is not null && _motionName is not null && Motion is { } sm && Math.Abs(_previewFactor - 1) > 1e-9)
                     {
-                        List<KeyRef> keys = TimeSliderOps.KeysBetween(sm, sr.Start, sr.End);
+                        List<KeyRef> keys = Flags.Editable(TimeSliderOps.KeysBetween(sm, sr.Start, sr.End));
 
-                        if (keys.Count > 0)
-                        {
-                            _editor.ScaleKeys(_motionName, keys, (float)_previewPivot, (float)_previewFactor, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null);
-                        }
+                        if (keys.Count > 0 && _editor.ScaleKeys(_motionName, keys, (float)_previewPivot, (float)_previewFactor, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null).Count == 0) break;
 
                         double a = PreviewTimeWith(sr.Start, _previewPivot, _previewFactor);
                         double b = PreviewTimeWith(sr.End, _previewPivot, _previewFactor);

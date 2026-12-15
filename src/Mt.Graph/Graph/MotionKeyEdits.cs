@@ -151,11 +151,7 @@ public static class MotionKeyEdits
 
         float shift = atTime - clipboard.Origin;
 
-        List<(CurveRef Curve, IReadOnlyList<KeyAsset> Keys)> items = targets is { Count: > 0 }
-            ? clipboard.Items.Count == 1
-                ? targets.Select(t => (t, clipboard.Items[0].Keys)).ToList()
-                : clipboard.Items.Zip(targets, (item, target) => (target, item.Keys)).ToList()
-            : clipboard.Items.ToList();
+        var items = clipboard.MapTargets(targets).ToList();
 
         return () =>
         {

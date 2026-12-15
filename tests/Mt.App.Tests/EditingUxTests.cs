@@ -12,7 +12,7 @@ using Mt.Authoring.Settings;
 
 namespace Mt.App.Tests;
 
-public sealed class EditingUxTests
+public sealed partial class EditingUxTests
 {
     private static readonly CurveRef Body = new("CharacterPortrait_Track_Move", ChannelKind.Position, Axis.Y);
 

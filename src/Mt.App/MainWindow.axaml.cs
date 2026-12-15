@@ -220,13 +220,16 @@ public partial class MainWindow : Window
         _graph.Flags = _flags;
         _dope.Flags = _flags;
         _viewport.Flags = _flags;
+        _timeSlider.Flags = _flags;
+        _graph.ResolveEditTime = CurrentKeyTime;
+        _dope.ResolveEditTime = CurrentKeyTime;
         _graph.Clipboard = _clipboard;
         _dope.Clipboard = _clipboard;
         _timeSlider.Viewport = _viewport;
         _timeSlider.Selection = _selection;
         _timeSlider.Clipboard = _clipboard;
         _rangeSlider.Viewport = _viewport;
-        _flags.Changed += (_, _) => RefreshChannels();
+        _flags.Changed += (_, _) => { RefreshChannels(); RefreshTweenNote(); };
         GraphHost.Child = BuildCenter();
         SetupTimeAxes();
         ApplyLayout();
@@ -904,6 +907,9 @@ public partial class MainWindow : Window
         }
 
         _viewport.ScrubTo(graphTime + _blockOffset);
+        // 반복 경계에서 시계는 앞 회차의 끝을 가리킨다. SyncTime 안이라 TimeChanged가 두 패널을 갱신하지 않는다.
+        if (_viewport.ClipName is not null && _viewport.EditMotion is { } motion)
+            _graph.CurrentTime = _dope.CurrentTime = Math.Clamp(_viewport.EditTime, 0, motion.Duration);
     }
 
     private Button StepButton()
@@ -1432,7 +1438,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        List<KeyRef> keys = _graph.Selection.ToList();
+        List<KeyRef> keys = _flags.Editable(_graph.Selection);
         Guard("키 값", () => _session.Editor.SetKeyValues(motion.Name, keys, k => apply(k.V)));
     }
 
@@ -1469,7 +1475,7 @@ public partial class MainWindow : Window
 
         KeyRef key = _graph.Selection.First();
 
-        if (key.Resolve(motion) is { } asset)
+        if (!_flags.IsLocked(key.Curve) && key.Resolve(motion) is { } asset)
         {
             Guard("키 편집", () => action(key, asset));
         }

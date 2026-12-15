@@ -85,7 +85,7 @@ public partial class MainWindow
                     }
                 });
             }));
-            remove.IsEnabled = keyed;
+            remove.IsEnabled = keyed && !anyLocked;
             ToolTip.SetTip(remove, "이 컨트롤러의 키 전부 삭제(채널이 없어진다)");
             Button lockButton = SmallButton(anyLocked ? "🔒" : "🔓", (_, _) =>
             {
@@ -191,6 +191,7 @@ public partial class MainWindow
 
             var header = new DockPanel { Margin = new Avalonia.Thickness(2, 3, 2, 0) };
             Button remove = SmallButton("×", (_, _) => Guard("채널 삭제", () => _session.Editor.RemoveChannel(motion.Name, node, kind)));
+            remove.IsEnabled = !anyLocked;
             ToolTip.SetTip(remove, "채널 삭제(성분 전부)");
             Button lockButton = SmallButton(anyLocked ? "🔒" : "🔓", (_, _) =>
             {
@@ -417,6 +418,7 @@ public partial class MainWindow
                 Guard("성분 삭제", () => RemoveComponent(_graph.Motion ?? motion, curveRef));
                 e.Handled = true;
             });
+            remove.IsEnabled = !_flags.IsLocked(curveRef);
             ToolTip.SetTip(remove, "이 성분의 키만 삭제 — 다른 성분은 남는다(마지막 성분이면 채널이 없어진다)");
             DockPanel.SetDock(remove, Dock.Right);
             content.Children.Add(remove);
@@ -541,7 +543,7 @@ public partial class MainWindow
     /// <summary>성분 하나의 키를 지운다 — 다른 성분은 남고, 마지막 성분이면 채널이 없어진다(빈 채널은 규약에 없다).</summary>
     private void RemoveComponent(MotionAsset motion, CurveRef curve)
     {
-        if (motion.FindChannel(curve.Node, curve.Kind) is not { } channel || channel.Get(curve.Axis) is null)
+        if (_flags.IsLocked(curve) || motion.FindChannel(curve.Node, curve.Kind) is not { } channel || channel.Get(curve.Axis) is null)
         {
             return;
         }

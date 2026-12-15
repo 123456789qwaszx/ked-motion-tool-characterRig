@@ -161,6 +161,7 @@ public partial class MainWindow
         }
 
         RefreshViewportHeader();
+        RefreshTweenNote();
         _timeSlider.InvalidateVisual(); // 고치는 블록의 모션의 키 틱
 
         // 시계는 하나다 — 그래프의 현재 시각을 클립 시각에서 블록 시작을 뺀 자리로.
@@ -190,7 +191,7 @@ public partial class MainWindow
             return;
         }
 
-        double local = Math.Clamp(_viewport.Time - block.At, 0, motion.Duration);
+        double local = Math.Clamp(_viewport.CycleOf(block, motion).Local, 0, motion.Duration);
         string? actor = clip.FindRole(clip.Tracks[track].Role)?.Object;
         SelectMotion(motion.Name);
 

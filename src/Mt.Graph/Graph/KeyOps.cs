@@ -7,7 +7,7 @@ namespace Mt.Authoring.Graph;
 /// 키 묶음에 대한 편집의 순수 산수 — 이동·시간 스케일·복제·곡선 위 끼우기. 결과는 커브마다 새 키 목록이고,
 /// <c>MotionEditor.SetKeysMany</c>가 한 번의 조작으로 적용한다. 그래프와 도프시트가 같은 함수를 쓴다.
 ///
-/// 마야와 같은 규칙: 움직인 키가 안 움직인 키의 시각에 닿으면 **움직인 키가 이긴다**(안 움직인 키가 사라진다).
+/// 같은 성분 안에서 키가 겹치면 전체 이동을 거부한다(빈 목록). 붙여넣기의 명시적인 덮어쓰기와 구분한다.
 /// 시각은 0 아래로 내려가지 않는다.
 /// </summary>
 public static class KeyOps
@@ -20,7 +20,7 @@ public static class KeyOps
     {
         ArgumentNullException.ThrowIfNull(keys);
         (float value, float slope) = TangentMath.OnCurve(keys, t);
-        List<KeyAsset> result = keys.Where(k => Math.Abs(k.T - t) > MotionRules.Tolerance).Select(Clone).ToList();
+        List<KeyAsset> result = keys.Where(k => Math.Abs(k.T - t) > MotionRules.Tolerance).Select(MotionKeyEdits.Clone).ToList();
 
         result.Add(new KeyAsset
         {
@@ -91,7 +91,7 @@ public static class KeyOps
 
             for (int i = 0; i < curve.Keys.Count; i++)
             {
-                KeyAsset copy = Clone(curve.Keys[i]);
+                KeyAsset copy = MotionKeyEdits.Clone(curve.Keys[i]);
 
                 if (indices.Contains(i))
                 {
@@ -124,7 +124,29 @@ public static class KeyOps
         return result;
     }
 
-    private static List<(CurveRef Curve, IEnumerable<KeyAsset> Keys)> Transform(
+    // 드래그 중에는 키의 인덱스를 보존한다. 순서가 뒤집혔을 때만 시각 사본을 정렬한다.
+    public static float? CollisionTime(IReadOnlyList<KeyAsset> keys)
+    {
+        for (int i = 1; i < keys.Count; i++)
+        {
+            float gap = keys[i].T - keys[i - 1].T;
+            if (gap > MotionRules.Tolerance) continue;
+            if (gap >= 0) return keys[i].T;
+            float[] times = keys.Select(k => k.T).ToArray();
+            return CollisionTime(times);
+        }
+        return null;
+    }
+
+    public static float? CollisionTime(Span<float> times)
+    {
+        times.Sort();
+        for (int i = 1; i < times.Length; i++)
+            if (times[i] - times[i - 1] <= MotionRules.Tolerance) return times[i];
+        return null;
+    }
+
+    internal static List<(CurveRef Curve, IEnumerable<KeyAsset> Keys)> Transform(
         MotionAsset motion, IEnumerable<KeyRef> keys, Func<float, float> map, Func<float, float>? snap, bool keepOriginals)
     {
         ArgumentNullException.ThrowIfNull(motion);
@@ -153,45 +175,20 @@ public static class KeyOps
         foreach ((CurveRef curveRef, HashSet<int> indices) in byCurve)
         {
             ComponentCurve curve = curveRef.Resolve(motion)!;
-            var moved = new List<KeyAsset>();
-
+            var result = new List<KeyAsset>(curve.Keys.Count + (keepOriginals ? indices.Count : 0));
             for (int i = 0; i < curve.Keys.Count; i++)
             {
-                if (indices.Contains(i))
-                {
-                    KeyAsset copy = Clone(curve.Keys[i]);
-                    copy.T = Clamp(map(copy.T), snap);
-                    moved.Add(copy);
-                }
-            }
-
-            var result = new List<KeyAsset>();
-
-            for (int i = 0; i < curve.Keys.Count; i++)
-            {
+                KeyAsset source = curve.Keys[i];
                 bool selected = indices.Contains(i);
-
-                if (selected && !keepOriginals)
-                {
-                    continue;
-                }
-
-                // 움직인 키가 닿은 자리의 키는 사라진다 — 움직인 키가 이긴다.
-                if (moved.Any(m => Math.Abs(m.T - curve.Keys[i].T) <= MotionRules.Tolerance))
-                {
-                    continue;
-                }
-
-                result.Add(Clone(curve.Keys[i]));
+                if (keepOriginals || !selected) result.Add(MotionKeyEdits.Clone(source));
+                if (!selected) continue;
+                KeyAsset moved = MotionKeyEdits.Clone(source);
+                moved.T = Clamp(map(source.T), snap);
+                if (!float.IsFinite(moved.T)) return [];
+                result.Add(moved);
             }
 
-            // 움직인 키끼리 겹치면 뒤의 것이 이긴다(시각 스케일 0에 가까울 때).
-            foreach (KeyAsset m in moved)
-            {
-                result.RemoveAll(k => Math.Abs(k.T - m.T) <= MotionRules.Tolerance);
-                result.Add(m);
-            }
-
+            if (CollisionTime(result) is not null) return [];
             edits.Add((curveRef, result));
         }
 
@@ -204,13 +201,4 @@ public static class KeyOps
         return Math.Max(0f, snapped);
     }
 
-    private static KeyAsset Clone(KeyAsset key) => new()
-    {
-        T = key.T,
-        V = key.V,
-        InTangent = key.InTangent,
-        OutTangent = key.OutTangent,
-        Tangent = key.Tangent,
-        Broken = key.Broken,
-    };
 }

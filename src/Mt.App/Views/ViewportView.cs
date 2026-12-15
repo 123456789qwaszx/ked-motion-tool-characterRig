@@ -362,7 +362,7 @@ public sealed partial class ViewportView : Control
     /// 지금 시각이 그 블록의 몇 번째 바퀴인가(반복하는 블록) — 바퀴 번호, 그 바퀴 안의 시각(모션 기준), 블록 안인가.
     /// 바퀴의 끝과 다음 바퀴의 처음이 만나는 자리는 앞 바퀴의 끝으로 본다(마지막 키를 고치는 자리다).
     /// </summary>
-    private (int Cycle, double Local, bool InRange) CycleOf(ClipBlock block, MotionAsset motion)
+    internal (int Cycle, double Local, bool InRange) CycleOf(ClipBlock block, MotionAsset motion)
     {
         double total = _clock.Time - block.At;
         double duration = motion.Duration;
@@ -372,7 +372,7 @@ public sealed partial class ViewportView : Control
             return (0, total, Math.Abs(total) <= 1e-6);
         }
 
-        int cycle = Math.Clamp((int)Math.Ceiling(total / duration - 1e-9) - 1, 0, block.Cycles - 1);
+        int cycle = Math.Clamp((int)Math.Ceiling((total - 1e-6) / duration) - 1, 0, block.Cycles - 1);
         return (cycle, total - cycle * duration, total >= -1e-6 && total <= duration * block.Cycles + 1e-6);
     }
 
@@ -596,7 +596,6 @@ public sealed partial class ViewportView : Control
                 KeyNow(node, kind, axes.ToList());
             }
 
-            ClearPending();
             return;
         }
 
@@ -652,15 +651,16 @@ public sealed partial class ViewportView : Control
 
             foreach (Axis axis in new[] { Axis.X, Axis.Y, Axis.Z })
             {
-                if (channel.Get(axis) is not null)
+                if (channel.Get(axis) is not null && !_flags.IsLocked(new(channel.Node, channel.Kind, axis)))
                 {
                     values.Add((axis, PoseEdit.KeyValueFor(channel.Kind, EditModeOf(motion), PoseEdit.Component(channel.Kind, start, axis), PoseEdit.Component(channel.Kind, posed, axis))));
                 }
             }
 
-            items.Add((channel.Node, channel.Kind, values));
+            if (values.Count > 0) items.Add((channel.Node, channel.Kind, values));
         }
 
+        if (items.Count == 0) return;
         float time = (float)Math.Max(0, SnapTime(EditTime));
         ClearPending();
         _editor.KeyPose(motion.Name, time, items, DefaultTangent);
@@ -704,6 +704,7 @@ public sealed partial class ViewportView : Control
     /// <summary>지금 포즈의 값으로 키를 놓는다 — 시작값은 덤프(템플릿), 키 값은 모션의 재생 기준(relative/absolute)를 따른다.</summary>
     private void KeyNow(string node, ChannelKind kind, IReadOnlyList<Axis> axes)
     {
+        axes = axes.Where(axis => !_flags.IsLocked(new(node, kind, axis))).ToArray();
         MotionAsset? motion = EditMotion;
         RectNodeTree? pose = CurrentPose();
 
@@ -724,12 +725,7 @@ public sealed partial class ViewportView : Control
             values.Add((axis, PoseEdit.KeyValueFor(kind, mode, PoseEdit.Component(kind, start, axis), PoseEdit.Component(kind, posed, axis))));
         }
 
-        if (_pending.TryGetValue((node, kind), out var pending))
-        {
-            pending.ExceptWith(axes);
-            if (pending.Count == 0) _pending.Remove((node, kind));
-        }
-        if (!_pending.Keys.Any(p => p.Node == node)) _overrides.Remove(key);
+        foreach (Axis axis in axes) RemovePendingAxis(new(node, kind, axis));
         _editor.KeyComponents(motion.Name, node, kind, (float)Math.Max(0, SnapTime(EditTime)), values, DefaultTangent);
         PendingChanged?.Invoke(this, EventArgs.Empty);
         PoseKeyed?.Invoke(this, EventArgs.Empty);
@@ -1844,6 +1840,13 @@ public sealed partial class ViewportView : Control
         }
 
         _dragPointer = position;
+        if (SelectedNode is { } node && _flags.Locked.Count != 0)
+        {
+            var (kind, axes) = ChangedAxes(start, next);
+            foreach (var axis in axes)
+                if (_flags.IsLocked(new(node, kind, axis)))
+                    next = PoseEdit.WithComponent(kind, next, axis, PoseEdit.Component(kind, start, axis));
+        }
         _dragPose = next;
         InvalidateVisual();
     }
@@ -1932,7 +1935,7 @@ public sealed partial class ViewportView : Control
 
         foreach ((Axis axis, float value) in values)
         {
-            if (Math.Abs(PoseEdit.Component(kind, state, axis) - value) < 1e-6f)
+            if (_flags.IsLocked(new(node, kind, axis)) || Math.Abs(PoseEdit.Component(kind, state, axis) - value) < 1e-6f)
             {
                 continue;
             }

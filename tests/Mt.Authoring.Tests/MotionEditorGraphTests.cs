@@ -128,18 +128,19 @@ public class TimeSliderOpsTests
     }
 
     [Fact]
-    public void 인비트윈_빼기는_닿는_키가_이기고_현재_시각_아래로_안_내려간다()
+    public void 인비트윈_빼기가_현재_키에_닿으면_전체를_보존한다()
     {
         var editor = new MotionEditor(Fixtures.NodBowDocument());
         editor.SetKeys("nod", Y.Node, Y.Kind, Y.Axis, new[] { Fixtures.Key(0f, 0f), Fixtures.Key(0.3f, -18f), Fixtures.Key(0.3f + Frame, 7f), Fixtures.Key(0.6f, 0f) });
 
-        Assert.True(editor.ShiftKeysAfter("nod", 0.3f, -Frame));
-
+        long before = editor.Revision;
+        Assert.False(editor.ShiftKeysAfter("nod", 0.3f, -Frame));
+        Assert.Equal(before, editor.Revision);
         IReadOnlyList<KeyAsset> keys = Y.Resolve(editor.Document.Find("nod")!)!.Keys;
-        Assert.Equal(3, keys.Count);
-        Assert.Equal(0.3f, keys[1].T, 4);
-        Assert.Equal(7f, keys[1].V); // 움직인 키가 이긴다
-        Assert.Equal(0.6f - Frame, keys[2].T, 4);
+        Assert.Equal(4, keys.Count);
+        Assert.Equal(-18f, keys[1].V);
+        Assert.Equal(7f, keys[2].V);
+        Assert.Equal(0.6f, keys[3].T, 4);
 
         Assert.False(editor.ShiftKeysAfter("nod", 1f, -Frame)); // 뒤에 키가 없다
     }

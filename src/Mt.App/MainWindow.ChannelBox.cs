@@ -51,14 +51,14 @@ public partial class MainWindow
     {
         MotionAsset motion = _graph.Motion ?? throw new InvalidOperationException("먼저 모션을 고른다.");
 
-        if (motion.FindChannel(node, kind)?.Get(axis) is not null)
+        if (_flags.IsLocked(new(node, kind, axis)) || motion.FindChannel(node, kind)?.Get(axis) is not null || CurrentKeyTime() is not { } time)
         {
             return;
         }
 
         _session.Editor.AddKey(motion.Name, node, kind, axis, new KeyAsset
         {
-            T = (float)_graph.CurrentTime,
+            T = (float)time,
             V = ChannelKinds.Neutral(kind),
             Tangent = DefaultTangent,
         });

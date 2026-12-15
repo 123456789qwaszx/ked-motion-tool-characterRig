@@ -84,7 +84,7 @@ public sealed class DopeSheetView : Control
             _flags.Changed -= OnFlagsChanged;
             _flags = value;
             _flags.Changed += OnFlagsChanged;
-            InvalidateVisual();
+            OnFlagsChanged(this, EventArgs.Empty);
         }
     }
 
@@ -141,6 +141,11 @@ public sealed class DopeSheetView : Control
 
     public event EventHandler? CurrentTimeChanged;
 
+    /// <summary>호스트 시계를 모션 시각으로 바꾼다. 블록 밖 등 현재 프레임을 편집할 수 없으면 null을 반환한다.</summary>
+    public Func<double?>? ResolveEditTime { get; set; }
+
+    private double? EditTime => ResolveEditTime is null ? CurrentTime : ResolveEditTime();
+
     public KeySelection Selection
     {
         get => _selection;
@@ -194,7 +199,9 @@ public sealed class DopeSheetView : Control
             return;
         }
 
-        float at = (float)SnapTime(CurrentTime);
+        clipboard = clipboard.ForPaste(_flags);
+        if (clipboard.Count == 0 || EditTime is not { } time) return;
+        float at = (float)SnapTime(time);
         _selection.Set(_editor.PasteKeys(_motionName, clipboard, at, Snapper()));
     }
 
@@ -375,7 +382,7 @@ public sealed class DopeSheetView : Control
             return;
         }
 
-        List<KeyRef> doomed = _selection.ToList();
+        List<KeyRef> doomed = _flags.Editable(_selection);
         _selection.Clear();
         _editor.RemoveKeys(_motionName, doomed);
     }
@@ -385,7 +392,7 @@ public sealed class DopeSheetView : Control
     {
         MotionAsset? motion = Motion;
 
-        if (_editor is null || _motionName is null || motion is null || row.Curve is not { } curveRef || curveRef.Resolve(motion) is not { } curve)
+        if (_editor is null || _motionName is null || motion is null || row.Curve is not { } curveRef || _flags.IsLocked(curveRef) || curveRef.Resolve(motion) is not { } curve)
         {
             return;
         }
@@ -402,7 +409,7 @@ public sealed class DopeSheetView : Control
             return;
         }
 
-        SelectByTime(_editor.MoveKeys(_motionName, _selection.ToList(), (float)deltaSeconds, Snapper()));
+        SelectMoved(_editor.MoveKeys(_motionName, _flags.Editable(_selection), (float)deltaSeconds, Snapper()));
     }
 
     public void DuplicateSelection(double offsetSeconds)
@@ -412,7 +419,7 @@ public sealed class DopeSheetView : Control
             return;
         }
 
-        SelectByTime(_editor.DuplicateKeys(_motionName, _selection.ToList(), (float)offsetSeconds, Snapper()));
+        SelectMoved(_editor.DuplicateKeys(_motionName, _flags.Editable(_selection), (float)offsetSeconds, Snapper()));
     }
 
     public void ScaleSelection(double pivotSeconds, double factor)
@@ -422,7 +429,13 @@ public sealed class DopeSheetView : Control
             return;
         }
 
-        SelectByTime(_editor.ScaleKeys(_motionName, _selection.ToList(), (float)pivotSeconds, (float)factor, Snapper()));
+        SelectMoved(_editor.ScaleKeys(_motionName, _flags.Editable(_selection), (float)pivotSeconds, (float)factor, Snapper()));
+    }
+
+    private void SelectMoved(List<(CurveRef Curve, float T)> moved)
+    {
+        // 거부된 조작은 선택도 그대로 둔다.
+        if (moved.Count != 0) SelectByTime(moved);
     }
 
     private Func<float, float>? Snapper() => SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null;
@@ -547,12 +560,35 @@ public sealed class DopeSheetView : Control
                 }
             }
 
+            if (DragFeedback is { } warning) EditorMarkers.DragLabel(context, LaneRect, _dragNow, warning);
             if (_drag == Drag.Box)
             {
                 var box = new Rect(_dragStart, _dragNow);
                 context.FillRectangle(BoxFill, box);
                 context.DrawRectangle(BoxPen, box);
             }
+        }
+    }
+
+    internal string? DragFeedback
+    {
+        get
+        {
+            if (!_dragMoved || _drag is not (Drag.Blocks or Drag.Duplicate or Drag.ScaleLeft or Drag.ScaleRight)
+                || Motion is not { } motion) return null;
+
+            foreach (var group in _selection.GroupBy(k => k.Curve))
+            {
+                if (group.Key.Resolve(motion) is not { } curve) continue;
+                var keys = curve.Keys;
+                float[] times = new float[keys.Count + (_drag == Drag.Duplicate ? group.Count() : 0)];
+                for (int i = 0; i < keys.Count; i++) times[i] = keys[i].T;
+                int next = keys.Count;
+                foreach (var key in group)
+                    times[_drag == Drag.Duplicate ? next++ : key.Index] = (float)PreviewTime(keys[key.Index].T);
+                if (KeyOps.CollisionTime(times) is { } at) return EditorMarkers.Collision(at, TimeDisplay);
+            }
+            return null;
         }
     }
 
@@ -563,10 +599,13 @@ public sealed class DopeSheetView : Control
             return time;
         }
 
+        // 확정 경로와 같은 float 연산 뒤 스냅한다. 반 프레임 경계에서 미리보기와 어긋나지 않게 한다.
+        float t = (float)time;
+        float pivot = (float)_previewPivot;
         return _drag switch
         {
-            Drag.Blocks or Drag.Duplicate => Math.Max(0, SnapTime(time + _previewDelta)),
-            Drag.ScaleLeft or Drag.ScaleRight => Math.Max(0, SnapTime(_previewPivot + (time - _previewPivot) * _previewFactor)),
+            Drag.Blocks or Drag.Duplicate => Math.Max(0, SnapTime(t + (float)_previewDelta)),
+            Drag.ScaleLeft or Drag.ScaleRight => Math.Max(0, SnapTime(pivot + (t - pivot) * (float)_previewFactor)),
             _ => time,
         };
     }
@@ -760,25 +799,26 @@ public sealed class DopeSheetView : Control
 
         if (TryHitBlock(position, out DopeRow _, out DopeBlock block))
         {
+            var editable = _flags.Editable(block.Keys);
             if (shift)
             {
-                bool allSelected = block.Keys.All(_selection.Contains);
+                bool allSelected = editable.All(_selection.Contains);
 
                 if (allSelected)
                 {
-                    _selection.RemoveWhere(k => block.Keys.Contains(k));
+                    _selection.RemoveWhere(k => editable.Contains(k));
                 }
                 else
                 {
-                    _selection.AddRange(block.Keys);
+                    _selection.AddRange(editable);
                 }
             }
-            else if (!block.Keys.All(_selection.Contains))
+            else if (!editable.All(_selection.Contains))
             {
-                _selection.Set(block.Keys);
+                _selection.Set(editable);
             }
 
-            if (block.Keys.Any(_selection.Contains))
+            if (editable.Any(_selection.Contains))
             {
                 _previewDelta = 0;
                 StartDrag(alt ? Drag.Duplicate : Drag.Blocks, e);
@@ -957,7 +997,7 @@ public sealed class DopeSheetView : Control
                 DeleteSelection();
                 break;
             case Key.A when ctrl:
-                _selection.Set(_rows.Where(r => r.Level == DopeRowLevel.Component).SelectMany(r => r.Blocks).SelectMany(b => b.Keys));
+                _selection.Set(_flags.Editable(_rows.Where(r => r.Level == DopeRowLevel.Component).SelectMany(r => r.Blocks).SelectMany(b => b.Keys)));
                 break;
             case Key.A:
                 FitAll();

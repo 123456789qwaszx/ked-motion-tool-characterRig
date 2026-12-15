@@ -240,15 +240,21 @@ public partial class MainWindow
         _viewport.ScrubTo(_viewport.Time + frames * (double)FrameSeconds);
     }
 
-    /// <summary>마야 timeSliderCopyKey — 현재 시각의 키 전부(모든 커브)를 클립보드에.</summary>
+    // 전역 키 명령도 포즈를 찍는 뷰포트와 같은 블록·반복 회차를 쓴다.
+    private double? CurrentKeyTime()
+    {
+        if (_viewport.ClipName is null) return _graph.CurrentTime;
+        if (_viewport.EditMotion is { } motion && motion.Name == _graph.MotionName)
+            return Math.Clamp(_viewport.EditTime, 0, motion.Duration);
+
+        _session.SetStatus("선택한 클립 블록 안으로 재생 헤드를 옮기세요.");
+        return null;
+    }
+
     internal void CopyKeysAtCurrentTime()
     {
-        if (_graph.Motion is not { } motion)
-        {
-            return;
-        }
-
-        List<KeyRef> keys = TimeSliderOps.KeysAt(motion, _viewport.Time);
+        if (_graph.Motion is not { } motion || CurrentKeyTime() is not { } time) return;
+        var keys = _flags.Editable(TimeSliderOps.KeysAt(motion, time));
         KeyClipboard? clipboard = KeyClipboard.Copy(motion, keys);
 
         if (clipboard is null || clipboard.Count == 0)
@@ -258,7 +264,7 @@ public partial class MainWindow
         }
 
         _clipboard.Current = clipboard;
-        _session.SetStatus($"키 {clipboard.Count}개 복사 ({_viewport.Time:0.###}s).");
+        _session.SetStatus($"키 {clipboard.Count}개 복사 ({time:0.###}s).");
     }
 
     /// <summary>마야 timeSliderPasteKey — 클립보드를 현재 시각에(같은 시각은 덮어씀, 없는 채널은 만든다).</summary>
@@ -275,7 +281,10 @@ public partial class MainWindow
             return;
         }
 
-        float at = (float)_viewport.Time;
+        if (CurrentKeyTime() is not { } time) return;
+        clipboard = clipboard.ForPaste(_flags);
+        if (clipboard.Count == 0) return;
+        float at = (float)time;
         Func<float, float>? snap = _settings.SnapEnabled ? t => (float)TimeSnap.Snap(t, _settings.SnapStep) : null;
         List<KeyRef> pasted = _session.Editor.PasteKeys(name, clipboard, snap?.Invoke(at) ?? at, snap);
         _selection.Set(pasted);
@@ -284,27 +293,20 @@ public partial class MainWindow
     /// <summary>마야 timeSliderClearKey — 현재 시각의 키를 모든 커브에서 지운다.</summary>
     internal void ClearKeysAtCurrentTime()
     {
-        if (_graph.MotionName is { } name && !_session.Editor.RemoveKeysAt(name, _viewport.Time))
-        {
-            _session.SetStatus("현재 시각에 키가 없다.");
-        }
+        if (_graph.Motion is not { } motion || CurrentKeyTime() is not { } time) return;
+        var keys = _flags.Editable(TimeSliderOps.KeysAt(motion, time));
+        if (keys.Count == 0) _session.SetStatus("현재 시각에 편집할 키가 없습니다.");
+        else _session.Editor.RemoveKeys(motion.Name, keys);
     }
 
-    /// <summary>마야 removeInbetween — 현재 시각 뒤의 키를 한 프레임 당긴다.</summary>
-    internal void RemoveInbetween()
-    {
-        if (_graph.MotionName is { } name && !_session.Editor.ShiftKeysAfter(name, (float)_viewport.Time, -FrameSeconds))
-        {
-            _session.SetStatus("현재 시각 뒤에 키가 없다.");
-        }
-    }
+    internal void RemoveInbetween() => ShiftAfterHead(-FrameSeconds);
 
-    /// <summary>마야 addInbetween — 현재 시각 뒤의 키를 한 프레임 민다.</summary>
-    internal void AddInbetween()
+    internal void AddInbetween() => ShiftAfterHead(FrameSeconds);
+
+    private void ShiftAfterHead(float delta)
     {
-        if (_graph.MotionName is { } name && !_session.Editor.ShiftKeysAfter(name, (float)_viewport.Time, FrameSeconds))
-        {
-            _session.SetStatus("현재 시각 뒤에 키가 없다.");
-        }
+        if (_graph.MotionName is not { } name || CurrentKeyTime() is not { } time) return;
+        if (!_session.Editor.ShiftKeysAfter(name, (float)time, delta, _flags))
+            _session.SetStatus("이동할 키가 없거나 같은 축에 키가 겹칩니다.");
     }
 }

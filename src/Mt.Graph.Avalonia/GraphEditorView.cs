@@ -277,6 +277,11 @@ public sealed class GraphEditorView : Control
 
         foreach ((CurveRef curveRef, List<KeyAsset> buffered) in _buffer)
         {
+            if (_flags.IsLocked(curveRef))
+            {
+                next[curveRef] = buffered;
+                continue;
+            }
             if (curveRef.Resolve(motion) is not { } current)
             {
                 continue;
@@ -340,8 +345,10 @@ public sealed class GraphEditorView : Control
             return;
         }
 
-        float at = (float)SnapTime(CurrentTime);
-        List<KeyRef> pasted = _editor.PasteKeys(_motionName, clipboard, at, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null, PasteTargets(clipboard));
+        clipboard = clipboard.ForPaste(_flags, PasteTargets(clipboard));
+        if (clipboard.Count == 0 || EditTime is not { } time) return;
+        float at = (float)SnapTime(time);
+        List<KeyRef> pasted = _editor.PasteKeys(_motionName, clipboard, at, SnapEnabled ? t => (float)TimeSnap.Snap(t, SnapStep) : null);
         _selection.Set(pasted);
     }
 
@@ -626,6 +633,11 @@ public sealed class GraphEditorView : Control
     public event EventHandler? SelectionChanged;
 
     public event EventHandler? CurrentTimeChanged;
+
+    /// <summary>호스트 시계를 모션 시각으로 바꾼다. 블록 밖 등 현재 프레임을 편집할 수 없으면 null을 반환한다.</summary>
+    public Func<double?>? ResolveEditTime { get; set; }
+
+    private double? EditTime => ResolveEditTime is null ? CurrentTime : ResolveEditTime();
 
     public event EventHandler? CurvesChanged;
 
@@ -1060,7 +1072,7 @@ public sealed class GraphEditorView : Control
         {
             foreach (CurveSlot slot in _curves)
             {
-                if (slot.Visible && slot.Curve.Resolve(motion) is { } curve)
+                if (slot.Visible && !_flags.IsLocked(slot.Curve) && slot.Curve.Resolve(motion) is { } curve)
                 {
                     for (int i = 0; i < curve.Keys.Count; i++)
                     {
@@ -1079,11 +1091,11 @@ public sealed class GraphEditorView : Control
     {
         if (additive)
         {
-            _selection.AddRange(keys);
+            _selection.AddRange(_flags.Editable(keys));
         }
         else
         {
-            _selection.Set(keys);
+            _selection.Set(_flags.Editable(keys));
         }
     }
 
@@ -1094,7 +1106,7 @@ public sealed class GraphEditorView : Control
             return;
         }
 
-        List<KeyRef> doomed = _selection.ToList();
+        List<KeyRef> doomed = _flags.Editable(_selection);
         _selection.Clear();
         _editor.RemoveKeys(_motionName, doomed);
     }
@@ -1109,7 +1121,8 @@ public sealed class GraphEditorView : Control
             return;
         }
 
-        float t = (float)SnapTime(CurrentTime);
+        if (EditTime is not { } time) return;
+        float t = (float)SnapTime(time);
         IEnumerable<CurveRef> targets = (_selection.Count > 0
             ? _selection.Select(k => k.Curve).Distinct()
             : _curves.Where(s => s.Visible).Select(s => s.Curve)).Where(c => !_flags.IsLocked(c));
@@ -1141,7 +1154,7 @@ public sealed class GraphEditorView : Control
     {
         if (_editor is not null && _motionName is not null && _selection.Count > 0)
         {
-            _editor.SetTangentMode(_motionName, _selection.ToList(), mode);
+            _editor.SetTangentMode(_motionName, _flags.Editable(_selection), mode);
         }
     }
 
@@ -1149,7 +1162,7 @@ public sealed class GraphEditorView : Control
     {
         if (_editor is not null && _motionName is not null && _selection.Count > 0)
         {
-            _editor.SetBroken(_motionName, _selection.ToList(), broken);
+            _editor.SetBroken(_motionName, _flags.Editable(_selection), broken);
         }
     }
 
@@ -1334,6 +1347,13 @@ public sealed class GraphEditorView : Control
     }
 
     private KeyRef? _grabbedKey;
+    private float? PreviewCollision()
+    {
+        foreach (var keys in _preview.Values)
+            if (KeyOps.CollisionTime(keys) is { } t) return t;
+        return null;
+    }
+
     internal string? DragFeedback
     {
         get
@@ -1344,6 +1364,7 @@ public sealed class GraphEditorView : Control
             KeyRef key = _grabbedKey ?? _selection.First();
             if (key.Resolve(motion) is not { } start || !_previewKeys.TryGetValue(key, out var next)) return null;
             string Stamp(double t) => EditorMarkers.Stamp(t, TimeDisplay);
+            if (PreviewCollision() is { } at) return EditorMarkers.Collision(at, TimeDisplay);
             double delta = next.T - start.T;
             string name = ComponentLabel?.Invoke(key.Curve) ?? key.Curve.Axis.ToString();
             string count = _selection.Count > 1 ? $"키 {_selection.Count}개 · " : "";
@@ -1560,7 +1581,7 @@ public sealed class GraphEditorView : Control
 
         foreach (KeyRef keyRef in _selection)
         {
-            if (keyRef.Curve.Resolve(motion) is not { } curve || keyRef.Index < 0 || keyRef.Index >= curve.Keys.Count)
+            if (_flags.IsLocked(keyRef.Curve) || keyRef.Curve.Resolve(motion) is not { } curve || keyRef.Index < 0 || keyRef.Index >= curve.Keys.Count)
             {
                 continue;
             }
@@ -2329,7 +2350,7 @@ public sealed class GraphEditorView : Control
                 case Drag.InHandle:
                 case Drag.OutHandle:
                     if (_dragMoved && motion is not null && _editor is not null && _motionName is not null
-                        && _previewKeys.TryGetValue(_handleKey, out KeyAsset? preview))
+                        && !_flags.IsLocked(_handleKey.Curve) && _previewKeys.TryGetValue(_handleKey, out KeyAsset? preview))
                     {
                         _editor.SetTangents(_motionName, _handleKey, preview.InTangent, preview.OutTangent);
                     }
@@ -2342,7 +2363,7 @@ public sealed class GraphEditorView : Control
                         string name = _motionName;
                         var keep = _selectedHandles.ToList();
                         List<(KeyRef Key, KeyAsset Preview)> edits = _handleDrag.Select(h => h.Handle.Key).Distinct()
-                            .Where(k => _previewKeys.ContainsKey(k)).Select(k => (k, _previewKeys[k])).ToList();
+                            .Where(k => !_flags.IsLocked(k.Curve) && _previewKeys.ContainsKey(k)).Select(k => (k, _previewKeys[k])).ToList();
                         _editor.Batch(() =>
                         {
                             foreach ((KeyRef key, KeyAsset p) in edits)
@@ -2437,6 +2458,7 @@ public sealed class GraphEditorView : Control
             }
         }
 
+        if (_preview.Keys.Any(_flags.IsLocked) || PreviewCollision() is not null) return;
         var edits = _preview.Select(pair => (pair.Key, (IEnumerable<KeyAsset>)pair.Value)).ToList();
         _editor.SetKeysMany(_motionName, edits);
         SelectByTime(moved);
