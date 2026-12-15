@@ -1180,6 +1180,8 @@ public sealed class GraphEditorView : Control
                     }
 
                     // 마야: 키는 작은 주황 점, 선택 키는 흰색으로 조금 크게.
+                    if (Math.Abs(keys[i].T - CurrentTime) <= MotionRules.Tolerance)
+                        context.DrawRectangle(CurrentTimePen, new Rect(center.X - 5, center.Y - 5, 10, 10));
                     context.FillRectangle(selected ? SelectedKeyBrush : keyBrush, selected ? new Rect(center.X - 3.5, center.Y - 3.5, 7, 7) : new Rect(center.X - 2.5, center.Y - 2.5, 5, 5));
                 }
             }

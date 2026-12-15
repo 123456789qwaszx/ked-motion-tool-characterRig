@@ -32,6 +32,12 @@ public partial class MainWindow
         bool alt = mods == KeyModifiers.Alt;
         bool shift = mods == KeyModifiers.Shift;
 
+        if (none && e.Key == Key.Space)
+        {
+            if (!_spaceHeld) ToggleHoveredPanel();
+            _spaceHeld = e.Handled = true;
+            return;
+        }
         switch (e.PhysicalKey)
         {
             case PhysicalKey.Digit1 when none:

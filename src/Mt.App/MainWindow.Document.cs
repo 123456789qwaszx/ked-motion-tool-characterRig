@@ -177,7 +177,7 @@ public partial class MainWindow
         later.Click += (_, _) => AnswerAutoSave(AutoSaveAnswer.Later);
 
         var panel = new StackPanel { Margin = new Thickness(16), Spacing = 12 };
-        panel.Children.Add(new TextBlock { Text = "저장한 문서보다 새로운 자동 저장본이 있다.", FontWeight = FontWeight.SemiBold });
+        panel.Children.Add(new TextBlock { Text = _session.DocumentPath == null ? "첫 저장 전에 닫힌 문서가 있습니다." : "저장한 문서보다 새로운 자동 저장본이 있다.", FontWeight = FontWeight.SemiBold });
         panel.Children.Add(new TextBlock
         {
             Text = $"{Path.GetFileName(path)} — {File.GetLastWriteTime(path):yyyy-MM-dd HH:mm}\n지난번에 저장하지 못하고 끝난 것일 수 있다. 되살리면 저장하지 않은 상태로 열린다 — 보고 나서 저장하거나 되돌린다.",
@@ -220,7 +220,7 @@ public partial class MainWindow
         switch (answer)
         {
             case AutoSaveAnswer.Recover:
-                Guard("자동 저장본 되살리기", _session.RecoverAutoSave);
+                Guard("자동 저장본 되살리기", () => { _session.RecoverAutoSave(); SelectOnOpen(null); });
                 break;
             case AutoSaveAnswer.Discard:
                 Guard("자동 저장본 지우기", _session.DiscardAutoSave);

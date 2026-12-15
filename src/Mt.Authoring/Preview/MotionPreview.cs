@@ -27,6 +27,10 @@ public static class MotionPreview
     /// 모션의 <see cref="MotionAsset.PreviewMode"/>는 읽지 않는다.
     /// </summary>
     public static RectNodeTree Pose(RectNodeTree template, MotionAsset motion, double seconds, MotionChannelMode mode, Func<Graph.CurveRef, bool>? isMuted = null, string keyPrefix = "")
+        => Pose(template, motion, seconds, new MotionPlay(mode), isMuted, keyPrefix);
+
+    public static RectNodeTree Pose(RectNodeTree template, MotionAsset motion, double seconds, MotionPlay play,
+        Func<Graph.CurveRef, bool>? isMuted = null, string keyPrefix = "")
     {
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(motion);
@@ -63,7 +67,7 @@ public static class MotionPreview
         }
         // 길이 자리(= 마지막 프레임)는 아직 클립 안이다 — 마지막 키의 포즈가 보인다. restore는 길이를 **지난** 뒤에야 시작 상태로 돌아간다.
         // (전에는 길이 자리부터 되돌려서, 끝 프레임의 채널 박스가 키 값 대신 시작값을 보였다.)
-        bool ended = seconds > motion.Duration + 1e-6;
+        bool ended = seconds > play.DurationOf(motion.Duration) + 1e-6;
 
         if (ended && clip.End == MotionEnd.Restore)
         {
@@ -89,7 +93,7 @@ public static class MotionPreview
 
             RectNodeState state = tree.GetState(key);
             Vec3 start = MotionMath.StartOf(channel, state);
-            Vec3 value = ended ? MotionMath.EndValue(channel, mode, start) : MotionMath.Compose(channel, mode, start, t);
+            Vec3 value = ended ? MotionMath.EndValue(channel, play, start) : MotionMath.Compose(channel, play, start, t);
             tree.SetState(key, Apply(ChannelKinds.FromCore(channel.Kind), state, value));
         }
 

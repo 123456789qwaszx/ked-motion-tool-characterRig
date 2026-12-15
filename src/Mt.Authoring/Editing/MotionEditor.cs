@@ -381,15 +381,6 @@ public sealed partial class MotionEditor : IGraphEditor
         return motion;
     }
 
-    public string DuplicateMotion(string name)
-    {
-        MotionAsset source = RequireExported(name);
-        var copy = Serialization.MotionDocumentJson.Read(Serialization.MotionDocumentJson.Write(Document)).Find(name)!;
-        copy.Name = MotionNames.Unique(Document, MotionNames.Sanitize(name) + "_copy");
-        Mutate(MotionChangeKind.Structure, () => Document.Motions.Insert(Document.Motions.IndexOf(source) + 1, copy));
-        return copy.Name;
-    }
-
     public void RemoveMotion(string name)
     {
         MotionAsset motion = RequireExported(name);

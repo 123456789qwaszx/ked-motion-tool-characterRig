@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Ked.Presentation.Core;
 using Mt.Authoring.Graph;
 using Mt.Authoring.Model;
+using Mt.Authoring.Settings;
 
 namespace Mt.App;
 
@@ -27,7 +28,7 @@ public partial class MainWindow
     private static Button Popup(string label, params Control[] items)
     {
         var body = new StackPanel { MinWidth = 148, Spacing = 4 };
-        var flyout = new Flyout { Content = body };
+        var flyout = new Flyout { Content = new ScrollViewer { Content = body, MaxHeight = 460 } };
         foreach (Control item in items)
         {
             item.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -48,7 +49,16 @@ public partial class MainWindow
         }
 
         return Popup("보기",
-            ToolButton("기본 배치", (_, _) => FocusArea(0)),
+            ToolButton("기본 배치", (_, _) =>
+            {
+                if (_workspace == WorkspaceKind.Preview) ChooseWorkspace(WorkspaceKind.Animation);
+                FocusArea(0);
+                _leftHidden = _rightHidden = false;
+                ApplyLayout();
+                ApplySides();
+            }),
+            ToolButton("왼쪽 패널 접기 / 펼치기", (_, _) => ToggleSide(true)),
+            ToolButton("오른쪽 패널 접기 / 펼치기", (_, _) => ToggleSide(false)),
             ToolButton("뷰포트 최대화", (_, _) => FocusArea(1)),
             ToolButton("편집기 최대화", (_, _) => FocusArea(2)),
             ToolButton("그래프와 도프 시트", (_, _) => ToggleSplit()),
@@ -84,6 +94,18 @@ public partial class MainWindow
             col.MinWidth = 0;
             col.Width = new GridLength(area == 0 ? 5 : 0);
         }
+        GraphHost.IsVisible = area < 3;
+        if (area >= 3)
+        {
+            int index = area == 3 ? 0 : 4;
+            Shell.ColumnDefinitions[2].MinWidth = 0;
+            Shell.ColumnDefinitions[2].Width = new GridLength(0);
+            Shell.ColumnDefinitions[index].MaxWidth = double.PositiveInfinity;
+            Shell.ColumnDefinitions[index].Width = GridLength.Star;
+            foreach (Control c in Shell.Children) c.IsVisible = Grid.GetColumn(c) == index;
+            return;
+        }
+        Shell.ColumnDefinitions[2].Width = GridLength.Star;
         _sceneArea.IsVisible = area != 2;
         _editorsGrid.IsVisible = area != 1;
         _rowGrip.IsVisible = area == 0;
@@ -93,7 +115,7 @@ public partial class MainWindow
         if (area == 0)
         {
             ApplyLayout();
-            ConstrainPanels();
+            ApplySides();
         }
         else
         {

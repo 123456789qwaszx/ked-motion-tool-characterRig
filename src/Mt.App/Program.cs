@@ -14,6 +14,9 @@ internal static class Program
 
         try
         {
+            string? Option(string prefix) => args.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
+            if (App.StartPath(args) is { } path && File.Exists(path) &&
+                Services.DocumentRelay.Forward(path, new(Option("--motion="), Option("--preview=")))) return 0;
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
             return 0;
         }

@@ -121,7 +121,7 @@ public partial class MainWindow
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Cursor = new Cursor(StandardCursorType.Hand),
             };
-            ToolTip.SetTip(titleBlock, $"{c.Node}" + (c.Note is null ? "" : "\n" + c.Note) + "\n클릭: 이 컨트롤러를 고르고 그 커브만 · Shift/Ctrl: 더하기 · S: 지금 값을 현재 시각에 키");
+            ToolTip.SetTip(titleBlock, $"{title} · {c.Node}" + (c.Note is null ? "" : "\n" + c.Note) + "\n클릭: 이 컨트롤러를 고르고 그 커브만 · Shift/Ctrl: 더하기 · S: 지금 값을 현재 시각에 키");
             titleBlock.PointerPressed += (_, e) =>
             {
                 bool additive = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control);
@@ -440,7 +440,7 @@ public partial class MainWindow
             Child = content,
         };
         ToolTip.SetTip(row, exists
-            ? "클릭: 이 커브만 · Shift/Ctrl+클릭: 더하기/빼기 · ×: 이 성분의 키 삭제"
+            ? $"{label} · 클릭: 이 커브만 · Shift/Ctrl+클릭: 더하기/빼기 · ×: 이 성분의 키 삭제"
             : "성분이 없다 — 채널 박스에 값을 넣거나 매니퓰레이터로 끌거나 S로 키를 놓으면 생긴다(클릭은 만들지 않는다)");
         row.PointerPressed += (_, e) =>
         {

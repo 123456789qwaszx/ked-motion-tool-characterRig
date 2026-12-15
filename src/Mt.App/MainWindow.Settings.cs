@@ -28,14 +28,15 @@ public partial class MainWindow
     private void CaptureLayout()
     {
         if (_focusArea != 0) return;
-        _settings.LeftPanelWidth = Shell.ColumnDefinitions[0].Width.Value;
-        _settings.RightPanelWidth = Shell.ColumnDefinitions[4].Width.Value;
+        if (!_leftHidden) _settings.LeftPanelWidth = Shell.ColumnDefinitions[0].Width.Value;
+        if (!_rightHidden) _settings.RightPanelWidth = Shell.ColumnDefinitions[4].Width.Value;
 
         if (_centerGrid is { } center && center.RowDefinitions[0].Height.IsStar && center.RowDefinitions[2].Height.IsStar)
         {
             _settings.ViewportRowStar = center.RowDefinitions[0].Height.Value;
             _settings.GraphRowStar = center.RowDefinitions[2].Height.Value;
         }
+        RememberLayout();
     }
 
     private void ApplySettings()
@@ -80,6 +81,7 @@ public partial class MainWindow
         _viewport.SnapStep = _settings.SnapStep;
         _viewport.DefaultTangent = _settings.DefaultTangent;
         _viewport.AutoKey = _settings.AutoKey;
+        _viewport.ShowNodeNames = _settings.ShowRigNodes;
         _viewport.PlayWholeFrames = _settings.PlayWholeFrames;
         _graph.TimeDisplay = _settings.TimeDisplay;
         _dope.TimeDisplay = _settings.TimeDisplay;
@@ -128,7 +130,7 @@ public partial class MainWindow
         {
             var item = new MenuItem { Header = path, FontSize = 11 };
             string captured = path;
-            item.Click += (_, _) => ConfirmUnsaved("다른 문서를 연다", () => Guard("최근 파일", () => OpenDocument(captured)));
+            item.Click += (_, _) => OpenOrActivate(captured);
             flyout.Items.Add(item);
         }
 
@@ -151,6 +153,7 @@ public partial class MainWindow
             }
 
             _settings.ShowRigNodes = _showRigNodes.IsChecked == true;
+            _viewport.InvalidateVisual();
             RebuildHierarchy();
             PushSettingsToViews();
         };

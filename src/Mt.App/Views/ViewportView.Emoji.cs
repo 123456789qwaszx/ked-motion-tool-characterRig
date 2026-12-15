@@ -574,9 +574,12 @@ public sealed partial class ViewportView
         }
 
         // 로케이터(이모지가 서는 자리 — 인물의 머리) — 작은 십자.
-        Point locator = ToControl(now.Tree.TransformPoint(EmojiKeyPrefix + RigSchemaLoader.RootKey, Vec3.Zero).XY);
-        context.DrawLine(LocatorPen, new Point(locator.X - 6, locator.Y), new Point(locator.X + 6, locator.Y));
-        context.DrawLine(LocatorPen, new Point(locator.X, locator.Y - 6), new Point(locator.X, locator.Y + 6));
+        if (!CleanPreview)
+        {
+            Point locator = ToControl(now.Tree.TransformPoint(EmojiKeyPrefix + RigSchemaLoader.RootKey, Vec3.Zero).XY);
+            context.DrawLine(LocatorPen, new Point(locator.X - 6, locator.Y), new Point(locator.X + 6, locator.Y));
+            context.DrawLine(LocatorPen, new Point(locator.X, locator.Y - 6), new Point(locator.X, locator.Y + 6));
+        }
 
         if (now.Visible)
         {
@@ -614,7 +617,7 @@ public sealed partial class ViewportView
                     }
                 }
 
-                if (!_emojiLife)
+                if (!_emojiLife && !CleanPreview)
                 {
                     context.DrawGeometry(null, _selectedEmojiRigs.Contains(rig.Rig) ? SelectedEmojiRigPen : EmojiRigPen, outline);
                     DrawLabel(context, rig.Rig + (rig.Sprite is null ? "" : $" · {rig.Sprite}"), new Point(Math.Min(topLeft.X, bottomLeft.X) + 2, Math.Max(bottomLeft.Y, bottomRight.Y) + 2));
@@ -624,6 +627,7 @@ public sealed partial class ViewportView
 
         DrawOutside(context, stage);
         context.DrawRectangle(StagePen, stage);
+        if (CleanPreview) return;
         DrawEmojiGizmo(context, now);
 
         // 고르는 상자.

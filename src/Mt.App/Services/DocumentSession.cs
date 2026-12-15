@@ -14,10 +14,9 @@ namespace Mt.App.Services;
 /// 열린 문서 하나의 살림 — 경로·편집기·리그 덤프·저장 여부. 화면은 이것을 통해서만 파일에 닿는다.
 /// 파일 선택 창은 화면의 일이고, 여기는 경로를 받아 읽고 쓴다(헤드리스 테스트가 그대로 쓴다).
 /// </summary>
-public sealed class DocumentSession
+public sealed partial class DocumentSession
 {
     private long _savedRevision;
-    private bool _autoSaveMine;
 
     public DocumentSession()
     {
@@ -289,10 +288,11 @@ public sealed class DocumentSession
     }
 
     /// <summary><paramref name="file"/>을 읽어 <paramref name="documentPath"/>의 문서로 든다(자동 저장본을 되살릴 때 둘이 다르다).</summary>
-    private void Load(string file, string documentPath)
+    private void Load(string file, string? documentPath)
     {
         string json = File.ReadAllText(file);
         MotionDocument document = MotionDocumentJson.Read(json);
+        if (file == documentPath) _diskVersion = Hash(json);
         Replace(document, documentPath);
         UnknownKeys = MotionDocumentJson.UnknownKeys(json);
         TryLoadRigFromDocument();
@@ -301,102 +301,6 @@ public sealed class DocumentSession
         AssetsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// 연 문서보다 새로운 자동 저장본 — 지난번에 저장하지 못하고 끝났다는 뜻이다. 없거나 더 오래됐으면 null.
-    /// </summary>
-    public string? NewerAutoSave()
-    {
-        if (DocumentPath is null || !File.Exists(DocumentPath))
-        {
-            return null;
-        }
-
-        string path = AutoSavePathFor(DocumentPath);
-        return File.Exists(path) && File.GetLastWriteTimeUtc(path) > File.GetLastWriteTimeUtc(DocumentPath) ? path : null;
-    }
-
-    /// <summary>자동 저장본을 되살린다 — 문서의 자리는 그대로고, 저장하지 않은 것이 있는 상태가 된다. 저장하면 자동 저장본은 지운다.</summary>
-    public void RecoverAutoSave()
-    {
-        string documentPath = DocumentPath ?? throw new InvalidOperationException("되살릴 문서가 없다.");
-        string path = AutoSavePathFor(documentPath);
-        Load(path, documentPath);
-        _savedRevision = -1;
-        _autoSaveMine = true;
-        SetStatus($"자동 저장본을 되살렸다: {Path.GetFileName(path)} — 저장해야 문서에 남는다.");
-    }
-
-    /// <summary>자동 저장본을 버린다(파일을 지운다) — 사람이 그러라고 했을 때만.</summary>
-    public void DiscardAutoSave()
-    {
-        if (DocumentPath is null)
-        {
-            return;
-        }
-
-        string path = AutoSavePathFor(DocumentPath);
-        File.Delete(path);
-        _autoSaveMine = false;
-        SetStatus($"자동 저장본을 지웠다: {Path.GetFileName(path)}");
-    }
-
-    /// <summary>자동 저장 — 문서 옆 <c>*.autosave.motion-authoring.json</c>. 저장 여부(IsDirty)는 건드리지 않는다. 경로가 없으면 안 한다.
-    /// 저장하면 지우고, 저장하지 못하고 끝났으면 남아서 다음에 열 때 되살릴지 묻는다(<see cref="NewerAutoSave"/>).</summary>
-    public string? AutoSave()
-    {
-        if (DocumentPath is null || !IsDirty)
-        {
-            return null;
-        }
-
-        string path = AutoSavePathFor(DocumentPath);
-        File.WriteAllText(path, MotionDocumentJson.Write(Editor.Document));
-        _autoSaveMine = true;
-        SetStatus($"자동 저장: {Path.GetFileName(path)}");
-        return path;
-    }
-
-    /// <summary>
-    /// 이 세션이 쓴(또는 되살린) 자동 저장본을 지운다 — 저장했거나, 사람이 "저장하지 않고 계속"으로 고친 것을 버렸을 때.
-    /// 자동 저장본은 저장하지 못하고 끝났을 때를 위한 것이라 그 두 경우에는 할 일이 없다. 전부터 있던 것은 건드리지 않는다.
-    /// </summary>
-    public void DropOwnAutoSave()
-    {
-        if (_autoSaveMine && DocumentPath is not null)
-        {
-            File.Delete(AutoSavePathFor(DocumentPath));
-        }
-
-        _autoSaveMine = false;
-    }
-
-    public static string AutoSavePathFor(string documentPath)
-    {
-        string directory = Path.GetDirectoryName(Path.GetFullPath(documentPath)) ?? ".";
-        string name = Path.GetFileName(documentPath);
-        string stem = name.EndsWith(AuthoringFormat.AuthoringExtension, StringComparison.OrdinalIgnoreCase)
-            ? name[..^AuthoringFormat.AuthoringExtension.Length]
-            : Path.GetFileNameWithoutExtension(name);
-        return Path.Combine(directory, stem + ".autosave" + AuthoringFormat.AuthoringExtension);
-    }
-
-    public void Save(string? path = null)
-    {
-        path ??= DocumentPath ?? throw new InvalidOperationException("저장할 경로가 없다 — 다른 이름으로 저장을 쓴다.");
-        RecordSchemaIfMissing();
-        File.WriteAllText(path, MotionDocumentJson.Write(Editor.Document));
-
-        // 이 세션이 쓴(또는 되살린) 자동 저장본은 저장하면 할 일을 다했다.
-        DropOwnAutoSave();
-        DocumentPath = path;
-        _savedRevision = Editor.Revision;
-        UnknownKeys = Array.Empty<string>();
-        SetStatus($"저장했다: {path}");
-        ResetDelivery();
-        DeliverToGame(path);
-    }
-
-    /// <summary>마지막 저장이 게임 파일에 한 일 — 자리를 정하지 않은 저작본이면 비어 있다.</summary>
     public string? DeliveryError { get; private set; }
 
     internal void ResetDelivery()
@@ -642,7 +546,8 @@ public sealed class DocumentSession
     {
         UnknownKeys = Array.Empty<string>();
         ResetDelivery();
-        _autoSaveMine = false;
+        _ownRecovery = _recoveryVersion = _offered = null;
+        if (path is null) _diskVersion = null;
         Editor.Changed -= OnEditorChanged;
         Editor = new MotionEditor(document);
         Editor.Changed += OnEditorChanged;

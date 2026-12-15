@@ -27,10 +27,7 @@ public partial class MainWindow
         {
             string? path = await PickOpenAsync("저작 원본 열기", new FilePickerFileType("모션 저작 원본") { Patterns = new[] { "*" + AuthoringFormat.AuthoringExtension, "*.json" } });
 
-            if (path is not null)
-            {
-                ConfirmUnsaved("다른 문서를 연다", () => Guard("열기", () => OpenDocument(path)));
-            }
+            if (path is not null) OpenOrActivate(path);
         }
         catch (Exception exception)
         {

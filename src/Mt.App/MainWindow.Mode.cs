@@ -75,8 +75,16 @@ public partial class MainWindow
             (i < emojiFrom ? _motionLeft : _emojiLeft).Children.Add(all[i]);
         }
 
-        _motionLeft.Children.Insert(0, _libraryLeft);
-        _motionLeft.Children.Insert(0, _clipLeft);
+        var scene = new StackPanel { Spacing = 6 };
+        foreach (var child in _motionLeft.Children.ToList())
+        {
+            _motionLeft.Children.Remove(child);
+            scene.Children.Add(child);
+        }
+        var lists = new StackPanel { Children = { _libraryLeft, _clipLeft } };
+        _assetsTab.Content = lists;
+        _navigator.ItemsSource = new[] { _assetsTab, new TabItem { Header = "씬 계층", Content = scene, FontSize = 12 } };
+        _motionLeft.Children.Add(_navigator);
         LeftPanel.Children.Add(_motionLeft);
         LeftPanel.Children.Add(_emojiLeft);
     }
@@ -95,6 +103,8 @@ public partial class MainWindow
             bool clip = mode == WorkMode.Clip;
             _modeMotion.IsChecked = mode == WorkMode.Motion;
             _modeClip.IsChecked = clip;
+            _assetsTab.Header = clip ? "클립" : "라이브러리";
+            _navigator.SelectedIndex = 0;
             _libraryLeft.IsVisible = mode == WorkMode.Motion;
             _clipLeft.IsVisible = clip;
             _modeEmoji.IsChecked = emoji;

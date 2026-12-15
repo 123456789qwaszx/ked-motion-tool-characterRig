@@ -8,6 +8,9 @@ namespace Mt.Authoring.Settings;
 /// <summary>
 /// 작업 모드 — 화면이 그 일에 쓰는 것만 보인다(docs/history/PLAN-ux.md U1).
 /// </summary>
+public enum WorkspaceKind { Animation, Graph, Timing, Preview, Composition }
+public sealed record WorkspaceLayout(double Left, double Right, double Top, double Bottom, bool HideLeft, bool HideRight);
+
 public enum WorkMode
 {
     /// <summary>캐릭터 모션 · 클립 · 씬.</summary>
@@ -67,6 +70,8 @@ public sealed class ToolSettings
 
     /// <summary>마지막 작업 모드.</summary>
     public WorkMode WorkMode { get; set; }
+    public WorkspaceKind Workspace { get; set; }
+    public Dictionary<WorkspaceKind, WorkspaceLayout> Layouts { get; set; } = new();
 
     /// <summary>캐릭터 모션 모드에서 오른쪽 인스펙터의 마지막 탭(0 채널 박스 · 1 씬 · 2 모션 · 3 클립). 이모지 모드의 탭은 하나라 남기지 않는다.</summary>
     public int InspectorTab { get; set; }
@@ -135,6 +140,8 @@ public sealed class ToolSettings
             ToolSettings settings = JsonSerializer.Deserialize<ToolSettings>(File.ReadAllText(path), Options) ?? new ToolSettings();
             settings.RecentFiles ??= new List<string>();
             if (!Enum.IsDefined(settings.WorkMode)) settings.WorkMode = WorkMode.Motion;
+            if (!Enum.IsDefined(settings.Workspace)) settings.Workspace = WorkspaceKind.Animation;
+            settings.Layouts ??= new();
             settings.Libraries ??= new();
             foreach (string key in settings.Libraries.Keys.ToArray())
             {

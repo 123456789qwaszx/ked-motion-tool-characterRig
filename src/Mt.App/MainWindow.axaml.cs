@@ -169,7 +169,7 @@ public partial class MainWindow : Window
     private Grid? _centerGrid;
     private readonly TextBox _outlinerSearch = new() { PlaceholderText = "검색…", FontSize = 11, Margin = new Avalonia.Thickness(2) };
     private static readonly IBrush OutlinerBackground = new SolidColorBrush(Color.FromRgb(0x2B, 0x2B, 0x2B));
-    private static readonly IBrush OutlinerRowSelected = new SolidColorBrush(Color.FromArgb(170, 0x4B, 0x6E, 0xAF));
+    private static readonly IBrush OutlinerRowSelected = new SolidColorBrush(Color.FromRgb(0x32, 0x54, 0x83));
     private readonly ComboBox _timeDisplayCombo = new() { ItemsSource = new[] { "프레임 (30fps)", "초" }, SelectedIndex = 0, FontSize = 11 };
 
     /// <summary>시간 글자 단위(설정) — 마야처럼 프레임이 기본.</summary>
@@ -202,11 +202,12 @@ public partial class MainWindow : Window
 
     /// <param name="settingsPath">설정 파일 자리 — 테스트가 임시 경로를 준다.</param>
     /// <param name="startPath">켤 때 받은 열 것(명령줄의 저작본 경로) — 있으면 그것을 연 채 뜬다. 못 열면 상태 줄이 까닭을 말하고 빈 문서로 뜬다.</param>
-    internal MainWindow(string settingsPath, string? startPath = null, string? startMotion = null, string? startProject = null)
+    internal MainWindow(string settingsPath, string? startPath = null, string? startMotion = null, string? startProject = null, string? startPreview = null)
     {
         if (!string.IsNullOrWhiteSpace(startProject) && File.Exists(Path.Combine(startProject, "ked-project.json")))
             _project = Path.GetFullPath(startProject);
         _settingsPath = settingsPath;
+        _session.RecoveryFolder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "Recovery");
         _settings = ToolSettings.Load(settingsPath);
         InitializeComponent();
         BuildToolbar();
@@ -289,6 +290,7 @@ public partial class MainWindow : Window
 
         OnDocumentReplaced();
         ApplySettings();
+        SetupLayouts();
 
         if (_settings.LoadProblem is { } problem)
         {
@@ -307,6 +309,10 @@ public partial class MainWindow : Window
 
             // 딸린 창(트윈머신)을 먼저 닫는다 — 열려 있었다는 것은 설정에 남는다(다음에 다시 뜬다).
             _closing = true;
+            _autoSaveTimer.Stop();
+            _documentRelay?.Dispose();
+            _comparison?.Close();
+            _comparison = null;
             _tweenWindow?.Close();
             SaveSettings();
         };
@@ -325,10 +331,18 @@ public partial class MainWindow : Window
             void OpenStartOnce(object? sender, EventArgs e)
             {
                 Opened -= OpenStartOnce;
-                Guard("열기", () => OpenDocument(Path.GetFullPath(startPath), startMotion));
+                Guard("열기", () =>
+                {
+                    OpenDocument(Path.GetFullPath(startPath), startMotion);
+                    ReceiveCue(startPreview, startMotion);
+                });
             }
 
             Opened += OpenStartOnce;
+        }
+        else
+        {
+            Opened += (_, _) => Guard("새 문서 복구", OfferAutoSave);
         }
     }
 
@@ -422,7 +436,7 @@ public partial class MainWindow : Window
         scene.Children.Add(surface);
 
         // 좁은 창에서도 조작 도구가 무대와 겹치지 않게 위쪽에 별도 줄을 둔다.
-        Control tools = ScrollAcross(BuildToolStrip());
+        Control tools = _manipulatorBar = ScrollAcross(BuildToolStrip());
         tools.VerticalAlignment = VerticalAlignment.Top;
         tools.HorizontalAlignment = HorizontalAlignment.Right;
         DockPanel.SetDock(tools, Dock.Top);
@@ -601,7 +615,7 @@ public partial class MainWindow : Window
     private Control BuildGraphTab()
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("188,4,*") };
-        grid.SizeChanged += (_, _) => grid.ColumnDefinitions[0].MaxWidth = Math.Max(110, Math.Min(grid.Bounds.Width * 0.40, grid.Bounds.Width - 300));
+        grid.SizeChanged += (_, _) => grid.ColumnDefinitions[0].MaxWidth = Math.Max(138, Math.Min(grid.Bounds.Width * 0.40, grid.Bounds.Width - 260));
 
         var outliner = new DockPanel { Background = OutlinerBackground };
         var filters = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _keyedOnly, _selectedOnly } };
@@ -937,6 +951,7 @@ public partial class MainWindow : Window
     private void BuildToolbar()
     {
         BuildWorkModeSwitch();
+        Toolbar.Children.Add(_layoutChoice);
         Toolbar.Children.Add(Popup("파일", ToolButton("새로", OnNewClick), ToolButton("열기…", OnOpenClick),
             _recentButton, ToolButton("다른 이름으로…", OnSaveAsClick), ToolButton("리그 덤프…", OnLoadRigClick),
             OnlyIn(WorkMode.Motion, ToolButton("motions.json 가져오기…", OnImportClick)),
@@ -950,12 +965,18 @@ public partial class MainWindow : Window
         BuildTween();
         Toolbar.Children.Add(ToolButton("트윈머신", (_, _) => OpenTween()));
         Toolbar.Children.Add(BuildViewMenu());
+        Toolbar.Children.Add(BuildMotionMenu());
         Toolbar.Children.Add(Popup("도구", ToolButton("초상 선택…", (_, _) => BrowsePortraits()),
             ToolButton("그림 다시 읽기", (_, _) => ReloadPictures()), ToolButton("설정…", (_, _) => OpenSettings()),
             ToolButton("단축키 (F1)", (_, _) => OpenShortcuts())));
         DeliveryBadge.Click += (_, _) => OpenGameTargets();
         Issues.Click += (_, _) => ProblemDrawer.IsVisible = !ProblemDrawer.IsVisible;
-        SizeChanged += (_, _) => ConstrainPanels();
+        SizeChanged += (_, _) =>
+        {
+            ConstrainPanels();
+            _motionList.MaxHeight = Math.Max(135, Bounds.Height - 340);
+            _hierarchy.MaxHeight = Math.Max(160, Bounds.Height - 270);
+        };
     }
 
     private void BuildLeft()
@@ -979,7 +1000,7 @@ public partial class MainWindow : Window
         _hierarchyMenu.Opening += (_, _) => RebuildHierarchyMenu();
         _hierarchy.AddHandler(PointerPressedEvent, OnHierarchyPointerPressed, RoutingStrategies.Tunnel);
         _hierarchy.KeyDown += OnHierarchyKeyDown;
-        _hierarchy.MaxHeight = 260;
+        _hierarchy.MaxHeight = 560;
         LeftPanel.Children.Add(_hierarchy);
         var plus = SmallButton("+ 캐릭터 리그", (_, _) => Guard("캐릭터 리그 만들기", () =>
             CreateObject(SceneObject.DefaultRig, _hierarchy.SelectedItem is TreeViewItem { Tag: { } tag } ? tag : null)));
@@ -1118,6 +1139,7 @@ public partial class MainWindow : Window
         {
             _settings.ShowStageSkeleton = value;
             ApplySettings();
+        SetupLayouts();
             RebuildHierarchy();
         }
     }
@@ -1135,10 +1157,14 @@ public partial class MainWindow : Window
             _filteredSelection = null;
         }
         finally { _refreshDepth--; }
+        _cue = null;
+        _reference = null;
         _localLibrary = new();
         _libraryQuery.Text = "";
         _libraryFilter.SelectedIndex = 0;
-        _session.Editor.Changed += (_, _) => OnEditorChanged();
+        _comparison?.Close();
+        _comparison = null;
+        _session.Editor.Changed += (_, e) => OnEditorChanged(e.Kind);
         _viewport.ClearClipMutes();
         ProblemDrawer.IsVisible = false;
         RefreshTitle();
@@ -1147,9 +1173,16 @@ public partial class MainWindow : Window
         RefreshAssets();
     }
 
-    private void OnEditorChanged()
+    private void OnEditorChanged(MotionChangeKind kind)
     {
         RefreshTitle();
+        if (kind == MotionChangeKind.Keys && SelectedMotion != null && SelectedClip == null && SelectedEmoji == null)
+        {
+            // 커브와 채널 박스는 그래프의 CurvesChanged에서 갱신한다.
+            RefreshKeyInspector();
+            RefreshProblems();
+            return;
+        }
         RefreshTweenNote();
         RefreshMotionList();
         RefreshClips();

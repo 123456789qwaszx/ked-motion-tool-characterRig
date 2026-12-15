@@ -78,7 +78,9 @@ public partial class MainWindow
             MotionAsset? motion = _graph.Motion;
             ControllerRig? table = o is null ? null : _session.ControllersOf(o.Rig);
             EnsureChannelBoxLayout(table);
-            float time = (float)(_viewport.SnapEnabled ? TimeSnap.Snap(_viewport.Time, _viewport.SnapStep) : _viewport.Time);
+            // 한 번의 갱신 동안 모든 컨트롤러가 같은 포즈를 읽는다.
+            var pose = _viewport.CurrentPose();
+            float time = (float)(_viewport.SnapEnabled ? TimeSnap.Snap(_viewport.EditTime, _viewport.SnapStep) : _viewport.EditTime);
 
             if (table is not null)
             {
@@ -90,7 +92,7 @@ public partial class MainWindow
                 foreach (((string id, Axis axis), (Border row, TextBox box, Slider? slider)) in _controllerRows)
                 {
                     Controller? c = table.Find(id);
-                    float? value = has && c is not null ? ControllerValue(c, axis) : null;
+                    float? value = has && c is not null ? ControllerValue(c, axis, pose) : null;
                     box.IsEnabled = value is not null && motion is not null;
 
                     if (slider is not null)
@@ -139,7 +141,7 @@ public partial class MainWindow
 
             foreach (((ChannelKind kind, Axis axis), (Border row, TextBox box)) in _channelBoxRows)
             {
-                float? value = hasNode ? _viewport.ComponentValue(node!, kind, axis) : null;
+                float? value = hasNode ? _viewport.ComponentValue(pose, node!, kind, axis) : null;
                 box.IsEnabled = value is not null && motion is not null;
                 string text = value is null ? "" : F(value.Value);
 
@@ -350,9 +352,9 @@ public partial class MainWindow
     /// <summary>
     /// 컨트롤러 성분의 지금 값. 깊이는 배율을 level로 되돌린 값. 포즈가 없으면 null.
     /// </summary>
-    private float? ControllerValue(Controller c, Axis axis)
+    private float? ControllerValue(Controller c, Axis axis, RectNodeTree? pose)
     {
-        float? primary = _viewport.ComponentValue(c.Node, c.Kind, axis);
+        float? primary = _viewport.ComponentValue(pose, c.Node, c.Kind, axis);
 
         if (primary is null)
         {
@@ -386,7 +388,7 @@ public partial class MainWindow
             return;
         }
 
-        float? current = ControllerValue(c, axis);
+        float? current = ControllerValue(c, axis, _viewport.CurrentPose());
 
         if (current is null)
         {

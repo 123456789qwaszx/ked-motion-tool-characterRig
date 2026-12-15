@@ -68,6 +68,9 @@ public sealed partial class ViewportView : Control
     private RectNodeTree? _template;
     private readonly Dictionary<string, Bitmap?> _portraits = new();
     private string? _selectedObjectId;
+    internal MotionPlay? ComparisonPlay { get; init; }
+    public bool CleanPreview { get; set; }
+    public bool ShowNodeNames { get; set; }
     public bool ShowGrid { get; set; } = true;
     private Vec2 _stageSize = BaseResolutionFile.Default;
     private KeySelection _selection = new();
@@ -400,7 +403,7 @@ public sealed partial class ViewportView : Control
     }
 
     /// <summary>키를 놓는 시각(모션 기준) — 클립 안에서는 시계에서 블록의 시작을 뺀다.</summary>
-    private double EditTime => ContextEntry is null ? _clock.Time : _clock.Time - ClipBlockTimeOffset;
+    internal double EditTime => ContextEntry is null ? _clock.Time : _clock.Time - ClipBlockTimeOffset;
 
     /// <summary>문맥 블록의 지금 바퀴 — 시작값은 이 바퀴부터 뺀 상태다(앞 바퀴가 남긴 것은 시작값의 일부).</summary>
     private int ContextCycle
@@ -1303,6 +1306,9 @@ public sealed partial class ViewportView : Control
             return ClipPreview.Pose(_template, _editor.Document, clip, seconds, IsClipTrackMuted);
         }
 
+        if (ComparisonPlay is { } play && motion != null && SelectedObject is { } actor)
+            return MotionPreview.Pose(_template, motion, seconds, play, keyPrefix: actor.Prefix);
+
         return motion is not null && SelectedObject is { } o && CanWear(o)
             ? ScenePreview.Pose(_template, o, motion, seconds, _flags.IsMuted)
             : _template.Clone();
@@ -1364,7 +1370,7 @@ public sealed partial class ViewportView : Control
 
         MotionAsset? motion = Motion;
 
-        if (ShowGrid)
+        if (ShowGrid && !CleanPreview)
         {
             using (context.PushClip(stage))
             {
@@ -1386,10 +1392,11 @@ public sealed partial class ViewportView : Control
 
         // 오브젝트는 무대 밖도 그대로 그리고, 카메라에 안 잡히는 바깥을 회색으로 덮어 가른다. 축·손잡이는 그 위에.
         RectNodeTree pose = CurrentPose() ?? _template;
-        DrawGuides(context);
+        if (!CleanPreview) DrawGuides(context);
         DrawObjects(context, pose);
         DrawOutside(context, stage);
         context.DrawRectangle(StagePen, stage);
+        if (CleanPreview) return;
 
         if (ShownClip is { } shown)
         {
@@ -1488,7 +1495,7 @@ public sealed partial class ViewportView : Control
                 continue;
             }
 
-            DrawObject(context, pose, o, selected: o.Id == _selectedObjectId);
+            DrawObject(context, pose, o, selected: !CleanPreview && o.Id == _selectedObjectId);
         }
     }
 
@@ -1603,7 +1610,7 @@ public sealed partial class ViewportView : Control
         context.DrawLine(XAxisPen, o, ToControl(xEnd));
         context.DrawLine(YAxisPen, o, ToControl(yEnd));
         context.DrawEllipse(PivotBrush, null, o, 4, 4);
-        DrawLabel(context, key, new Point(o.X + 6, o.Y + 6));
+        if (ShowNodeNames) DrawLabel(context, key, new Point(o.X + 6, o.Y + 6));
     }
 
     private void DrawGizmo(DrawingContext context, RectNodeTree pose)
@@ -1690,8 +1697,9 @@ public sealed partial class ViewportView : Control
         return new Point(from.X + dx / length * GizmoArm, from.Y + dy / length * GizmoArm);
     }
 
-    private static void DrawLabel(DrawingContext context, string text, Point at)
+    private void DrawLabel(DrawingContext context, string text, Point at)
     {
+        if (CleanPreview) return;
         var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 11, LabelBrush);
         context.DrawText(formatted, at);
     }
@@ -1717,7 +1725,7 @@ public sealed partial class ViewportView : Control
             return;
         }
 
-        if (!pressed.IsLeftButtonPressed)
+        if (!pressed.IsLeftButtonPressed || CleanPreview)
         {
             return;
         }
@@ -1738,7 +1746,7 @@ public sealed partial class ViewportView : Control
         // 클립 층에서는 고른 블록 안에서만 포즈를 잡는다(EditMotion).
         bool canPose = ShownClip is null || (EditMotion is not null && ContextEntry is not null);
 
-        if (ShowHandles && canPose && TryStartManipulation(position))
+        if (!CleanPreview && ShowHandles && canPose && TryStartManipulation(position))
         {
             Pause();
             e.Pointer.Capture(this);
@@ -1950,8 +1958,10 @@ public sealed partial class ViewportView : Control
 
     /// <summary>선택 오브젝트의 노드 성분의 지금 포즈 값(키 없는 포즈 포함). 노드·리그가 없으면 null.</summary>
     public float? ComponentValue(string node, ChannelKind kind, Axis axis)
+        => ComponentValue(CurrentPose(), node, kind, axis);
+
+    internal float? ComponentValue(RectNodeTree? pose, string node, ChannelKind kind, Axis axis)
     {
-        RectNodeTree? pose = CurrentPose();
         string key = Prefix + node;
 
         if (pose is null || !pose.Contains(key))
