@@ -38,16 +38,31 @@ dotnet run     --project src/Mt.App/Mt.App.csproj
 | 시각의 포즈, 포즈 → 키 값 | `Preview/MotionPreview.cs` · `PoseEdit.cs`(`RootDeltaToLocal`·`AngleDelta`·`ScaleAlong`·`KeyValueFor`) |
 | 초상 배치·사각형 | `Preview/PortraitLayout.cs`(높이 맞춤 — 런타임은 2026-11-09에 원본 픽셀 크기로 바꿨고 이 툴은 아직 따라가지 않았다, `PLAN-rig-layers.md` §6 P3) |
 | 재생 시계 | `Preview/PlaybackClock.cs` |
-| 그래프 수학(순수) | `Graph/` — `GraphCamera`(좌표) · `GraphHitTest` · `TangentMath` · `HandleMath` · `KeyOps` · `KeySelection` · `KeyClipboard` · `TimeSnap`(DefaultStep 1/30) · `TimeText` · `TimeSliderOps` · `DopeSheetRows` · `CurveSampler` · `RelativeInput`(`+=3`) |
+| 그래프 수학(순수) | `Mt.Graph/Graph/` — `GraphCamera`(좌표) · `GraphHitTest` · `TangentMath` · `HandleMath` · `KeyOps` · `KeySelection` · `KeyClipboard` · `TimeSnap`(DefaultStep 1/30) · `TimeText` · `TimeSliderOps` · `CurveSampler` · `RelativeInput`(`+=3`) |
 | 프리셋 모션 9종 | `Presets/MotionPresets.cs` |
 | 설정 파일 | `Settings/ToolSettings.cs` |
 | 셸 | `Mt.App/MainWindow.*.cs` — 맡은 일별 partial: `axaml.cs`(필드 · 화면 짜기 · 모션 목록과 인스펙터 · 명령) · `Mode`(작업 모드) · `Tools`(뷰포트 위 도구 띠) · `Shortcuts`(전역 단축키) · `Settings`(설정 · 창 배치 · 설정 창 · F1) · `Files` · `Document`(창 제목 · 저장하지 않은 것을 묻기 · 자동 저장본 되살리기) · `Scene`(하이어아키 · 씬 탭) · `ChannelBox` · `Outliner`(그래프 왼쪽 채널 목록) · `Problems`(문제 칸) |
 | 뷰포트(그리기·매니퓰레이터·키 없는 포즈·보기 이동) | `Mt.App/Views/ViewportView.cs` |
-| 그래프 에디터 | `Mt.App/Views/GraphEditorView.cs` |
-| 도프 시트 · 타임 슬라이더 · 레인지 | `Views/DopeSheetView.cs` · `TimeSliderView.cs` · `RangeSliderView.cs` |
+| 그래프 표시·바인딩·키보드 | `Mt.Graph.Avalonia/GraphEditorView.cs` |
+| 그래프 포인터 입력·확정 | `GraphEditorView.Pointer.cs`에서 버튼과 도구에 따라 동작을 고른다. 포인터 캡처와 해제는 `PointerDrag.cs`가 맡는다. |
+| 그래프에서 키·핸들·곡선 찾기 | `GraphEditorView.HitTest.cs`에서 보이는 곡선과 잠금 상태를 검사한다. |
+| 그래프 드래그 미리보기 | `GraphEditorView.Preview.cs`에서 복사한 키에 이동·스케일·탄젠트 편집을 적용한다. |
+| 도프 시트 · 타임 슬라이더 · 레인지 | `Mt.Authoring/Graph/DopeSheetRows.cs` · `Views/DopeSheetView.cs` · `TimeSliderView.cs` · `RangeSliderView.cs` |
 | 문서 경로·자산 동기화·저장·내보내기·자동 저장 | `Mt.App/Services/DocumentSession.cs` |
 | 내장 데이터 | `Mt.Authoring/Defaults/` — `ExportedTuning/`(덤프 사본, 원본 커밋은 `BuiltinTuning.Source`) · `controllers.json` · `stage-skeleton.json` |
 | 유니티 프리팹에서 뼈대 다시 뽑기 | `tools/prefab-to-stage-rig.py` · `prefab-tree.py` |
+
+### 그래프 입력을 고칠 때
+
+`Mt.Graph.Avalonia`를 다른 도구로 옮길 때는 `GraphEditorView*.cs` 네 파일과 `PointerDrag.cs`, `EditorMarkers.cs`를 함께 가져간다.
+
+- 포인터를 누르면 `StartDrag`에서 캡처한다. 놓을 때 `PointerDrag.Finish`가 시작한 포인터인지 확인한 뒤 `CommitDrag`가 편집을 확정한다. Esc, 캡처 상실, 뷰 분리는 `ResetDrag`에서 미리보기를 버린다.
+- 키와 핸들을 여러 번 움직여도 확정은 이력 한 칸이다. `IGraphEditor.SetKeysMany` 또는 `Batch`로 묶는다. 라소와 박스는 놓는 순간에만 도프 시트와 공유하는 키 선택을 바꾼다.
+- `GraphEditorViewTests.Pointer.cs`는 키 삽입, 핸들, 라소, 리전과 이력 복원을 검사한다. `InteractionStabilityTests`는 편집 중 문서·도구·잠금 상태 변경도 다룬다.
+
+```sh
+dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~GraphEditorViewTests|FullyQualifiedName~InteractionStabilityTests'
+```
 
 ## 3. 깨면 안 되는 불변식
 
@@ -131,7 +146,7 @@ dotnet run     --project src/Mt.App/Mt.App.csproj
 |---|---|
 | `ScenePreview.Build` 순서 | 깊이 → place → 오프셋 → 샷. place는 그 순간의 무대를 재서 `CharFocus_Track`의 값을 푸는 것이라 뒤에 넣은 것만 살아남는다 |
 | SwayPivot 같은 스트레치 노드 | 원점이 화면 크기 rect의 아래 끝이라 그림 밖이다. 뷰포트 `GizmoAnchor`가 그림 가운데로 옮긴다 |
-| 그래프 팬은 RMB만 | MMB 드래그는 선택 키 이동(마야). 뷰포트는 MMB·RMB 둘 다 팬 |
+| 그래프 마우스 동작 | 빈 곳에서 RMB 드래그 또는 Alt+LMB·MMB로 팬한다. MMB 드래그는 선택한 핸들이나 키를 옮기고, MMB 클릭은 선택한 곡선에 키를 끼운다. 이동 도구의 LMB 클릭은 키를 추가하지 않는다. |
 | 시간 스냅 기본 1/30(1프레임, 30fps) | 테스트는 기대값을 1/60으로 쓰는 곳이 있어 `Show()`에서 `SnapStep = 1.0 / 60`을 둔다 |
 | 재생 기준 자동 변경 | 채널이 없는 모션의 **첫 키**를 자리·깊이 컨트롤러에 놓을 때만 절대값으로 바뀐다(`EnsurePreviewModeForGroup`) |
 | 자산 동기화 | `DocumentSession`은 편집기 Changed에서 리그·초상 지문(`rig=…\nbase=…\nportrait id=…`)이 바뀐 때만 다시 읽는다. 키 편집은 다시 읽지 않는다 |

@@ -9,7 +9,7 @@ using Mt.Authoring.Model;
 
 namespace Mt.App.Tests;
 
-public class GraphEditorViewTests
+public partial class GraphEditorViewTests
 {
     private static readonly CurveRef Y = new("CharacterPortrait_Track_Move", ChannelKind.Position, Axis.Y);
 
