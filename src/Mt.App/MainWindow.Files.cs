@@ -9,9 +9,10 @@ namespace Mt.App;
 // 파일 — 열기 · 저장 · 다른 이름으로 · 리그 덤프 싣기 · motions.json 가져오기 · 내보내기와 파일 고르는 창.
 public partial class MainWindow
 {
-    internal void OpenDocument(string path)
+    internal void OpenDocument(string path, string? requested = null)
     {
         _session.Open(path);
+        SelectOnOpen(requested);
         _settings.Touch(path);
         RefreshRecentMenu();
         SaveSettings();
@@ -189,10 +190,19 @@ public partial class MainWindow
             return null;
         }
 
+        IStorageFolder? folder = null;
+        if (suggested.EndsWith(AuthoringFormat.AuthoringExtension) && _project != null)
+        {
+            string initial = _session.DocumentPath != null ? Path.GetDirectoryName(Path.GetFullPath(_session.DocumentPath))!
+                : Path.Combine(_project, "motions");
+            if (Directory.Exists(initial)) folder = await storage.TryGetFolderFromPathAsync(new Uri(initial));
+            else folder = await storage.TryGetFolderFromPathAsync(new Uri(_project));
+        }
         IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = title,
             SuggestedFileName = suggested,
+            SuggestedStartLocation = folder,
             FileTypeChoices = new[] { type },
         });
 

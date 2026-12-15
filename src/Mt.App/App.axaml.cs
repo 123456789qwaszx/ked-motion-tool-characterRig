@@ -19,7 +19,9 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // 켤 때 받은 경로가 있으면 그 저작본을 연 채 뜬다(런처가 프로젝트의 저작본을 골라 열 때 — docs/PLAN-cleanup.md G5).
-            desktop.MainWindow = new MainWindow(ToolSettings.DefaultPath(), StartPath(desktop.Args)) { AsksBeforeDiscard = true };
+            string? Option(string prefix) => desktop.Args?.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
+            desktop.MainWindow = new MainWindow(ToolSettings.DefaultPath(), StartPath(desktop.Args),
+                Option("--motion="), Option("--project=")) { AsksBeforeDiscard = true };
         }
 
         base.OnFrameworkInitializationCompleted();

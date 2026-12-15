@@ -89,11 +89,15 @@ public sealed partial class ViewportView : Control
             _flags.Changed -= OnFlagsChanged;
             _flags = value;
             _flags.Changed += OnFlagsChanged;
-            InvalidateVisual();
+            OnFlagsChanged(this, EventArgs.Empty);
         }
     }
 
-    private void OnFlagsChanged(object? sender, EventArgs e) => InvalidateVisual();
+    private void OnFlagsChanged(object? sender, EventArgs e)
+    {
+        _trailMotion = null;
+        InvalidateVisual();
+    }
 
     private enum Drag { None, MoveFree, MoveX, MoveY, Rotate, ScaleFree, ScaleX, ScaleY }
 
@@ -252,6 +256,7 @@ public sealed partial class ViewportView : Control
                 return;
             }
 
+            _trailMotion = null;
             _selectedObjectId = value;
             DiscardPending();
             ObjectSelected?.Invoke(this, EventArgs.Empty);
@@ -1121,6 +1126,7 @@ public sealed partial class ViewportView : Control
 
     private void OnEditorChanged(object? sender, MotionChangedEventArgs e)
     {
+        _trailMotion = null;
         SyncDuration();
 
         if (e.Kind != MotionChangeKind.Keys)
@@ -1173,6 +1179,7 @@ public sealed partial class ViewportView : Control
 
     private void RebuildTemplate()
     {
+        _trailMotion = null;
         _template = null;
         SceneAsset? scene = Scene;
 
@@ -1379,6 +1386,7 @@ public sealed partial class ViewportView : Control
 
         // 오브젝트는 무대 밖도 그대로 그리고, 카메라에 안 잡히는 바깥을 회색으로 덮어 가른다. 축·손잡이는 그 위에.
         RectNodeTree pose = CurrentPose() ?? _template;
+        DrawGuides(context);
         DrawObjects(context, pose);
         DrawOutside(context, stage);
         context.DrawRectangle(StagePen, stage);
@@ -1388,8 +1396,8 @@ public sealed partial class ViewportView : Control
             // 고른 블록 안이면 그 캐릭터에 손잡이가 선다 — 클립 안에서 바로 포즈를 잡는다.
             if (EditMotion is { } editing && ContextEntry is { } entry)
             {
-                DrawAxes(context, pose);
-                DrawGizmo(context, pose);
+                if (ShowHandles) DrawAxes(context, pose);
+                if (ShowHandles) DrawGizmo(context, pose);
                 DrawLabel(context, $"클립 {shown.Name} › {editing.Name} @ {entry.Block.At:0.###}s · {MotionModeLabel.Of(entry.Block.Mode)} — 이 블록의 모션에 키가 놓인다", new Point(stage.X + 8, stage.Y + 6));
                 return;
             }
@@ -1398,8 +1406,8 @@ public sealed partial class ViewportView : Control
             return;
         }
 
-        DrawAxes(context, pose);
-        DrawGizmo(context, pose);
+        if (ShowHandles) DrawAxes(context, pose);
+        if (ShowHandles) DrawGizmo(context, pose);
 
         string objectLabel = SelectedObject is { } so ? $"{so.Id} ({so.Rig} · {so.Layer})" : "오브젝트 없음";
         string motionLabel = motion is null
@@ -1730,7 +1738,7 @@ public sealed partial class ViewportView : Control
         // 클립 층에서는 고른 블록 안에서만 포즈를 잡는다(EditMotion).
         bool canPose = ShownClip is null || (EditMotion is not null && ContextEntry is not null);
 
-        if (canPose && TryStartManipulation(position))
+        if (ShowHandles && canPose && TryStartManipulation(position))
         {
             Pause();
             e.Pointer.Capture(this);

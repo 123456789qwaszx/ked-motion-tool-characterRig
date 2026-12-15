@@ -14,9 +14,9 @@ public partial class MainWindow
     {
         Shell.ColumnDefinitions[0].Width = new GridLength(_settings.LeftPanelWidth);
         Shell.ColumnDefinitions[4].Width = new GridLength(_settings.RightPanelWidth);
-        Shell.ColumnDefinitions[0].MinWidth = ToolSettings.MinPanelWidth;
-        Shell.ColumnDefinitions[4].MinWidth = ToolSettings.MinPanelWidth;
-        Shell.ColumnDefinitions[2].MinWidth = 600; // 트랜스포트·레인지 줄이 겹치지 않는 폭
+        Shell.ColumnDefinitions[0].MinWidth = 220;
+        Shell.ColumnDefinitions[4].MinWidth = 250;
+        Shell.ColumnDefinitions[2].MinWidth = 400; // 트랜스포트·레인지 줄이 겹치지 않는 폭
 
         if (_centerGrid is { } center)
         {
@@ -27,6 +27,7 @@ public partial class MainWindow
 
     private void CaptureLayout()
     {
+        if (_focusArea != 0) return;
         _settings.LeftPanelWidth = Shell.ColumnDefinitions[0].Width.Value;
         _settings.RightPanelWidth = Shell.ColumnDefinitions[4].Width.Value;
 

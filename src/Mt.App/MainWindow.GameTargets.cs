@@ -225,6 +225,7 @@ public partial class MainWindow
             }
 
             GameTargets targets = GameTargets.Point(document, motions, emojis, adoptExisting: _targetsConfirming);
+            _session.ResetDelivery();
             _targetsWindow?.Close();
 
             string where = string.Join(" · ", new[] { targets.Motions, targets.Emojis }.OfType<string>().Select(t => Path.GetFileName(t)));

@@ -50,7 +50,7 @@ public partial class MainWindow
             Spacing = 4,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Avalonia.Thickness(0, 6, 8, 0),
+            Margin = new Avalonia.Thickness(0, 0, 0, 4),
         };
 
         foreach ((ManipulatorMode mode, ToggleButton button) in _toolButtons)
@@ -102,16 +102,7 @@ public partial class MainWindow
         fitHost.FontSize = 11;
         fitHost.Padding = new Avalonia.Thickness(8, 3);
         ToolTip.SetTip(fitHost, "이모지와 인물의 머리가 함께 보이게 보기를 옮긴다 — 이모지를 처음 열 때의 보기(보기만)");
-        var emojiView = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 4,
-            Children =
-            {
-                new Border { Width = 1, Margin = new Avalonia.Thickness(4, 2), Background = new SolidColorBrush(Color.FromArgb(70, 128, 128, 128)) },
-                _emojiShowHost, _emojiFacingLeft, _emojiFlip, fit, fitHost,
-            },
-        };
+        var emojiView = new StackPanel { Children = { Popup("인물", _emojiShowHost, _emojiFacingLeft, _emojiFlip, fit, fitHost) } };
         strip.Children.Add(OnlyIn(WorkMode.Emoji, emojiView));
 
         _viewport.ManipulatorChanged += (_, _) => SyncToolStrip();

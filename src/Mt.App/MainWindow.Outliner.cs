@@ -52,6 +52,7 @@ public partial class MainWindow
             List<CurveRef> existing = curves.Where(cr => cr.Resolve(motion) is not null).ToList();
             bool keyed = existing.Count > 0;
             bool isSelected = ReferenceEquals(c, selected);
+            if ((_keyedOnly.IsChecked == true && !keyed) || (_selectedOnly.IsChecked == true && !isSelected)) continue;
             string title = $"{c.Group.Label} · {c.Label}";
 
             if (query.Length > 0 && !title.Contains(query, StringComparison.OrdinalIgnoreCase) && !c.Id.Contains(query, StringComparison.OrdinalIgnoreCase) && !c.Node.Contains(query, StringComparison.OrdinalIgnoreCase))
@@ -144,6 +145,7 @@ public partial class MainWindow
 
             foreach (CurveRef curveRef in curves)
             {
+                if (_keyedOnly.IsChecked == true && curveRef.Resolve(motion) is null) continue;
                 string label = $"{ChannelKindLabel.Of(curveRef.Kind)} {curveRef.Axis.ToString().ToUpperInvariant()}" + (curveRef.Node == c.Node ? "" : $"  · {curveRef.Node}");
                 _channelRows.Children.Add(ComponentRow(motion, curveRef, label, () => SelectController(captured)));
             }
@@ -165,6 +167,7 @@ public partial class MainWindow
         {
             string node = channel.Node;
 
+            if (!emoji && _selectedOnly.IsChecked == true && node != _viewport.SelectedNode) continue;
             if (scope is not null && !scope.Contains(node))
             {
                 continue;
@@ -226,11 +229,12 @@ public partial class MainWindow
 
             foreach (CurveRef curveRef in axesOfChannel)
             {
+                if (_keyedOnly.IsChecked == true && curveRef.Resolve(motion) is null) continue;
                 _channelRows.Children.Add(ComponentRow(motion, curveRef, emoji ? EmojiWords.Component(kind, curveRef.Axis) : $"{kindLabel} {curveRef.Axis.ToString().ToUpperInvariant()}", null));
             }
         }
 
-        AddUnkeyedRows(motion, query, labels, scope);
+        if (_keyedOnly.IsChecked != true && _selectedOnly.IsChecked != true) AddUnkeyedRows(motion, query, labels, scope);
 
         if (motion.Channels.Count == 0)
         {

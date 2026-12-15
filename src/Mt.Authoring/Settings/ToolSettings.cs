@@ -15,6 +15,7 @@ public enum WorkMode
 
     /// <summary>이모지.</summary>
     Emoji,
+    Clip,
 }
 
 /// <summary>
@@ -96,6 +97,8 @@ public sealed class ToolSettings
     /// <summary>분. 0이면 끈다.</summary>
     public int AutoSaveMinutes { get; set; } = 5;
 
+    public Dictionary<string, LibraryPreferences> Libraries { get; set; } = new();
+
     public List<string> RecentFiles { get; set; } = new();
 
     [JsonIgnore]
@@ -131,6 +134,15 @@ public sealed class ToolSettings
         {
             ToolSettings settings = JsonSerializer.Deserialize<ToolSettings>(File.ReadAllText(path), Options) ?? new ToolSettings();
             settings.RecentFiles ??= new List<string>();
+            if (!Enum.IsDefined(settings.WorkMode)) settings.WorkMode = WorkMode.Motion;
+            settings.Libraries ??= new();
+            foreach (string key in settings.Libraries.Keys.ToArray())
+            {
+                var library = settings.Libraries[key] ??= new();
+                library.Categories ??= new();
+                library.Recent ??= new();
+                library.Favorites ??= new();
+            }
             settings.CollapsedChannelBoxGroups ??= new List<string>();
             settings.InspectorTab = Math.Clamp(settings.InspectorTab, 0, 3);
             settings.SnapStep = settings.SnapStep > 0 ? settings.SnapStep : TimeSnap.DefaultStep;
@@ -159,4 +171,14 @@ public sealed class ToolSettings
 
         File.WriteAllText(path, JsonSerializer.Serialize(this, Options) + "\n");
     }
+}
+
+
+/// <summary>저작본별 개인 정리 정보. 런타임 파일에는 들어가지 않는다.</summary>
+public sealed class LibraryPreferences
+{
+    public string? Last { get; set; }
+    public List<string> Favorites { get; set; } = new();
+    public List<string> Recent { get; set; } = new();
+    public Dictionary<string, string> Categories { get; set; } = new();
 }

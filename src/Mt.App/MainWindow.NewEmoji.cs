@@ -297,11 +297,12 @@ public partial class MainWindow
     /// <summary>"만들기" — 칸의 것으로 이모지를 한 칸에 짓고 고른다. 못 지었으면(이름이 겹친다 등) 창은 그대로이고 null.</summary>
     private string? CreateNewEmoji()
     {
-        EmojiStart start = NewEmojiStart();
+
         string? made = null;
 
         Guard("새 이모지", () =>
         {
+            var start = NewEmojiStart() with { Images = _newEmojiPaths.Select(ImportPicture).ToList() };
             made = _session.Editor.StartEmoji(start, _session.EmojiFrame).Name;
         });
 

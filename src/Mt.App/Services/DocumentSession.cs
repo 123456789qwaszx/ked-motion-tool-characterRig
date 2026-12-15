@@ -392,10 +392,19 @@ public sealed class DocumentSession
         _savedRevision = Editor.Revision;
         UnknownKeys = Array.Empty<string>();
         SetStatus($"저장했다: {path}");
+        ResetDelivery();
         DeliverToGame(path);
     }
 
     /// <summary>마지막 저장이 게임 파일에 한 일 — 자리를 정하지 않은 저작본이면 비어 있다.</summary>
+    public string? DeliveryError { get; private set; }
+
+    internal void ResetDelivery()
+    {
+        LastDelivery = Array.Empty<DeliveryResult>();
+        DeliveryError = null;
+    }
+
     public IReadOnlyList<DeliveryResult> LastDelivery { get; private set; } = Array.Empty<DeliveryResult>();
 
     /// <summary>
@@ -412,6 +421,7 @@ public sealed class DocumentSession
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
             LastDelivery = Array.Empty<DeliveryResult>();
+            DeliveryError = e.Message;
             SetStatus($"저장했다: {path} — 게임 파일은 쓰지 못했다: {e.Message}");
             return;
         }
@@ -631,6 +641,7 @@ public sealed class DocumentSession
     private void Replace(MotionDocument document, string? path)
     {
         UnknownKeys = Array.Empty<string>();
+        ResetDelivery();
         _autoSaveMine = false;
         Editor.Changed -= OnEditorChanged;
         Editor = new MotionEditor(document);

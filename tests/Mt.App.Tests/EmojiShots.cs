@@ -87,6 +87,7 @@ public class EmojiShots
                 window.SelectEmoji("star");
                 window.Viewport.ScrubTo(EmojiAsset.SecondsOf(9));
                 Assert.Equal(3, window.LifeBands.Count);
+                window.Session.SetStatus(Path.GetFileName(window.Session.DocumentPath)!);
                 Shot(window, "ux-star");
 
                 // 왼쪽 보기 — 인물까지 뒤집힌다.

@@ -125,7 +125,7 @@ public partial class MainWindow : Window
     private TangentMode DefaultTangent => NewKeyTangentChoices[Math.Max(0, _newKeyTangent.SelectedIndex)];
 
     // 왼쪽 — 씬
-    // 높이 제한 없음 — 왼쪽 패널이 스크롤한다. 오브젝트가 없는 가지는 기본 접힘이라 길지 않다.
+    // 긴 목록은 씬 안에서 스크롤한다.
     private readonly TreeView _hierarchy = new() { MinHeight = 160, FontSize = 11 };
 
     /// <summary>펼침 상태 기억 — 기본이 펼침인 항목(폴더·노드)의 접힘, 기본이 접힘인 항목(오브젝트)의 펼침.</summary>
@@ -202,8 +202,10 @@ public partial class MainWindow : Window
 
     /// <param name="settingsPath">설정 파일 자리 — 테스트가 임시 경로를 준다.</param>
     /// <param name="startPath">켤 때 받은 열 것(명령줄의 저작본 경로) — 있으면 그것을 연 채 뜬다. 못 열면 상태 줄이 까닭을 말하고 빈 문서로 뜬다.</param>
-    internal MainWindow(string settingsPath, string? startPath = null)
+    internal MainWindow(string settingsPath, string? startPath = null, string? startMotion = null, string? startProject = null)
     {
+        if (!string.IsNullOrWhiteSpace(startProject) && File.Exists(Path.Combine(startProject, "ked-project.json")))
+            _project = Path.GetFullPath(startProject);
         _settingsPath = settingsPath;
         _settings = ToolSettings.Load(settingsPath);
         InitializeComponent();
@@ -234,6 +236,7 @@ public partial class MainWindow : Window
         _session.StatusChanged += (_, _) =>
         {
             StatusText.Text = _session.Status;
+            ToolTip.SetTip(StatusText, _session.Status);
             RefreshTitle(); // 저장 · 열기 · 새로는 상태 줄을 바꾼다
         };
         _session.AssetsChanged += (_, _) => RefreshAssets();
@@ -322,7 +325,7 @@ public partial class MainWindow : Window
             void OpenStartOnce(object? sender, EventArgs e)
             {
                 Opened -= OpenStartOnce;
-                Guard("열기", () => OpenDocument(Path.GetFullPath(startPath)));
+                Guard("열기", () => OpenDocument(Path.GetFullPath(startPath), startMotion));
             }
 
             Opened += OpenStartOnce;
@@ -353,10 +356,23 @@ public partial class MainWindow : Window
         set => _autoKeyToggle.IsChecked = value;
     }
 
-    internal string? SelectedMotion => _motionList.SelectedItem as string;
+    internal string? SelectedMotion => _motionList.SelectedItem as string ?? _filteredSelection;
 
     /// <summary>테스트 손잡이 — 목록에서 모션을 고른 것과 같다.</summary>
-    internal void SelectMotion(string name) => _motionList.SelectedItem = name;
+    internal void SelectMotion(string name)
+    {
+        if (!_motionList.Items.Contains(name)) ClearFilter();
+        _motionList.SelectedItem = name;
+        _motionList.ScrollIntoView(name);
+    }
+
+    private void ClearMotion()
+    {
+        bool filtered = _filteredSelection != null;
+        _filteredSelection = null;
+        _motionList.SelectedItem = null;
+        if (filtered) OnMotionSelected();
+    }
 
     /// <summary>헤드리스 테스트가 폼을 채우는 손잡이 — 화면과 같은 명령 경로를 지난다.</summary>
     internal void AddMotionFromForm(string name, string rig, string duration, MotionEnd end)
@@ -402,12 +418,16 @@ public partial class MainWindow : Window
         grid.Children.Add(scene);
 
         Grid.SetRow(_viewport, 0);
-        scene.Children.Add(_viewport);
+        var surface = new DockPanel { ClipToBounds = true };
+        scene.Children.Add(surface);
 
-        // 뷰포트 위에 도구 띠를 얹는다(선택 · 이동 · 회전 · 크기 · Auto Key).
-        Control tools = BuildToolStrip();
-        Grid.SetRow(tools, 0);
-        scene.Children.Add(tools);
+        // 좁은 창에서도 조작 도구가 무대와 겹치지 않게 위쪽에 별도 줄을 둔다.
+        Control tools = ScrollAcross(BuildToolStrip());
+        tools.VerticalAlignment = VerticalAlignment.Top;
+        tools.HorizontalAlignment = HorizontalAlignment.Right;
+        DockPanel.SetDock(tools, Dock.Top);
+        surface.Children.Add(tools);
+        surface.Children.Add(_viewport);
 
         _playButton.Click += (_, _) => _viewport.TogglePlay();
         _playMode.SelectionChanged += (_, _) =>
@@ -539,6 +559,15 @@ public partial class MainWindow : Window
         rangeRow.Children.Add(rangeLeft);
         rangeRow.Children.Add(rangeRight);
         rangeRow.Children.Add(_rangeSlider);
+        scene.SizeChanged += (_, _) =>
+        {
+            bool wide = scene.Bounds.Width >= 610;
+            rangeRight.Children[^2].IsVisible = wide;
+            _autoKeyToggle.IsVisible = false;
+            _playStep.IsVisible = wide;
+            _playSpeed.IsVisible = scene.Bounds.Width >= 450;
+            _rangeStart.Width = _rangeEnd.Width = _animEnd.Width = wide ? 56 : 42;
+        };
         Grid.SetRow(rangeRow, 3);
         scene.Children.Add(rangeRow);
 
@@ -554,6 +583,8 @@ public partial class MainWindow : Window
 
         // 타임라인은 탭이 아니라 그래프·도프 시트 **위**에 선다(클립을 고른 동안만) — 블록을 고르면 바로 아래에서 그 모션의 커브를 고친다.
         // 둘 사이의 스플리터를 끌면 타임라인의 높이가 바뀌고 설정에 남는다. 트랙이 높이보다 많으면 타임라인 안에서 세로로 굴린다.
+        _editorsGrid.SizeChanged += (_, _) => _editorsGrid.RowDefinitions[0].MaxHeight =
+            Math.Max(MinTimelineHeight, _editorsGrid.Bounds.Height * 0.48);
         _editorsGrid.Children.Add(BuildTimeline());
         Grid.SetRow(_timelineSplitter, 1);
         _editorsGrid.Children.Add(_timelineSplitter);
@@ -561,15 +592,23 @@ public partial class MainWindow : Window
         _editorsGrid.Children.Add(_editorTabs);
         Grid.SetRow(_editorsGrid, 2);
         grid.Children.Add(_editorsGrid);
+        _sceneArea = scene;
+        _rowGrip = splitter;
         return grid;
     }
 
     /// <summary>마야 그래프 에디터 배치: 왼쪽 아웃라이너(검색 · 행 클릭 = 그 커브만) · 위 툴바 · 플롯.</summary>
     private Control BuildGraphTab()
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("210,4,*") };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("188,4,*") };
+        grid.SizeChanged += (_, _) => grid.ColumnDefinitions[0].MaxWidth = Math.Max(110, Math.Min(grid.Bounds.Width * 0.40, grid.Bounds.Width - 300));
 
         var outliner = new DockPanel { Background = OutlinerBackground };
+        var filters = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _keyedOnly, _selectedOnly } };
+        _keyedOnly.IsCheckedChanged += (_, _) => RefreshChannels();
+        _selectedOnly.IsCheckedChanged += (_, _) => RefreshChannels();
+        DockPanel.SetDock(filters, Dock.Top);
+        outliner.Children.Add(filters);
         DockPanel.SetDock(_outlinerSearch, Dock.Top);
         outliner.Children.Add(_outlinerSearch);
         outliner.Children.Add(new ScrollViewer { Content = _channelRows, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -651,7 +690,7 @@ public partial class MainWindow : Window
         _keyValue.Width = 64;
         ToolTip.SetTip(_keyValue, "선택 키의 값. 여러 키면 +=3 · *=2 식 상대 입력");
 
-        var bar = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Avalonia.Thickness(2, 2, 2, 4) };
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Avalonia.Thickness(2, 2, 2, 4) };
 
         void Add(params Control[] controls)
         {
@@ -663,23 +702,12 @@ public partial class MainWindow : Window
             }
         }
 
-        Add(SmallButton("재생 범위", (_, _) => _graph.FitRange()), Separator());
-        Add(SmallButton("auto", (_, _) => _graph.SetTangentMode(TangentMode.Auto)),
-            SmallButton("spline", (_, _) => _graph.SetTangentMode(TangentMode.Spline)),
-            SmallButton("linear", (_, _) => _graph.SetTangentMode(TangentMode.Linear)),
-            SmallButton("flat", (_, _) => _graph.SetTangentMode(TangentMode.Flat)),
-            SmallButton("plateau", (_, _) => _graph.SetTangentMode(TangentMode.Plateau)),
-            StepButton(),
-            SmallButton("끊기", (_, _) => _graph.SetBroken(true)),
-            SmallButton("붙이기", (_, _) => _graph.SetBroken(false)),
-            Separator());
-        Add(_bufferButton, SmallButton("버퍼 지우기", (_, _) =>
-        {
-            _graph.ClearBuffer();
-            RefreshToolButtons();
-        }), Separator());
-        Add(_regionButton, Separator());
-        Add(_snap, _valueSnap, _softDrag, Separator());
+        Add(Popup("탄젠트", SmallButton("∿  Auto", (_, _) => _graph.SetTangentMode(TangentMode.Auto)),
+            SmallButton("∿  Spline", (_, _) => _graph.SetTangentMode(TangentMode.Spline)),
+            SmallButton("╱  Linear", (_, _) => _graph.SetTangentMode(TangentMode.Linear)),
+            SmallButton("─  Flat", (_, _) => _graph.SetTangentMode(TangentMode.Flat)),
+            SmallButton("⌒  Plateau", (_, _) => _graph.SetTangentMode(TangentMode.Plateau)), StepButton(),
+            SmallButton("끊기", (_, _) => _graph.SetBroken(true)), SmallButton("붙이기", (_, _) => _graph.SetBroken(false))));
         _stackGraph.IsChecked = _settings.StackEmojiGraph;
         _stackGraph.IsCheckedChanged += (_, _) =>
         {
@@ -689,12 +717,18 @@ public partial class MainWindow : Window
         };
         ToolTip.SetTip(_stackGraph, "곡선을 종류별 칸에 나눠 그린다 — 자리 · 크기 · 회전 · 투명도 · 그림이 한 칸씩, 칸마다 제 세로 눈금(값이 작은 곡선이 바닥에 깔리지 않는다). 칸의 눈금은 놓인 키에 저절로 맞는다. 끄면 한 눈금에 전부");
         _graph.LaneName = EmojiWords.Kind;
-        Add(OnlyIn(WorkMode.Emoji, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _stackGraph, Separator() } }));
-        Add(new TextBlock { Text = "무한", FontSize = 10, Opacity = 0.7 }, _preInfinity, _postInfinity, Separator());
-        Add(new TextBlock { Text = "값", FontSize = 10, Opacity = 0.7 }, _keyValue);
+        Add(Popup("곡선", SmallButton("재생 범위 맞춤", (_, _) => _graph.FitRange()), _bufferButton,
+            SmallButton("버퍼 지우기", (_, _) => { _graph.ClearBuffer(); RefreshToolButtons(); }),
+            _regionButton, _snap, _valueSnap, _softDrag,
+            OnlyIn(WorkMode.Emoji, new StackPanel { Children = { _stackGraph } }),
+            Small("시작 전 / 끝 이후"), _preInfinity, _postInfinity));
+        _keyValue.Width = 54;
+        ToolTip.SetTip(_keyTime, "선택 키의 시각 · 여러 키는 +=2f, -=0.1s처럼 이동");
+        Add(Small("시각"), _keyTime, Small("값"), _keyValue);
+        OnCommit(_keyTime, MoveKeyTime);
         ToolTip.SetTip(bar, "툴 Q 선택 · W 이동 · R 스케일 · B 부드럽게 끌기 · I 현재 시각에 키 끼우기 · A 전체 맞춤 · F 선택 맞춤 · 탄젠트 Ctrl+1 auto · 2 flat · 3 linear · 4 free · 5 spline · 6 plateau · step(계단 — 이모지의 타임라인만) · 버퍼 Ctrl+B 찍기 / Ctrl+Shift+B 바꾸기");
         RefreshToolButtons();
-        return bar;
+        return ScrollAcross(bar);
     }
 
     private void RefreshTimeTexts()
@@ -727,6 +761,7 @@ public partial class MainWindow : Window
             ? "든 포즈(MMB 스크럽) — S로 이 프레임에 키를 놓거나 Esc·보통 스크럽으로 버린다."
             : _viewport.HasPending ? "키 없는 포즈 — S로 키를 놓거나 Esc로 버린다. 시각을 옮기면 사라진다." : "";
         _pendingText.IsVisible = _viewport.HasPending;
+        _toolAutoKey.Content = _viewport.HasPending ? "임시 포즈 · S" : "● Auto Key";
     }
 
     private void RefreshTransport()
@@ -902,31 +937,25 @@ public partial class MainWindow : Window
     private void BuildToolbar()
     {
         BuildWorkModeSwitch();
-        Toolbar.Children.Add(ToolButton("새로", OnNewClick));
-        Toolbar.Children.Add(ToolButton("열기…", OnOpenClick));
-        Toolbar.Children.Add(_recentButton);
+        Toolbar.Children.Add(Popup("파일", ToolButton("새로", OnNewClick), ToolButton("열기…", OnOpenClick),
+            _recentButton, ToolButton("다른 이름으로…", OnSaveAsClick), ToolButton("리그 덤프…", OnLoadRigClick),
+            OnlyIn(WorkMode.Motion, ToolButton("motions.json 가져오기…", OnImportClick)),
+            OnlyIn(WorkMode.Motion, _exportScope), OnlyIn(WorkMode.Motion, ToolButton("motions.json 내보내기…", OnExportClick)),
+            OnlyIn(WorkMode.Emoji, EmojiExportButton()), ToolButton("게임 파일 자리…", (_, _) => OpenGameTargets())));
+        ToolTip.SetTip(_exportScope, "모션 내보내기 범위");
         Toolbar.Children.Add(ToolButton("저장", OnSaveClick));
-        Toolbar.Children.Add(ToolButton("다른 이름으로…", OnSaveAsClick));
-        Toolbar.Children.Add(Separator());
-        Toolbar.Children.Add(ToolButton("리그 덤프…", OnLoadRigClick));
-        Toolbar.Children.Add(OnlyIn(WorkMode.Motion, ToolButton("motions.json 가져오기…", OnImportClick)));
-        Toolbar.Children.Add(OnlyIn(WorkMode.Motion, _exportScope));
-        ToolTip.SetTip(_exportScope, "내보낼 범위 — 전체 / 선택 오브젝트의 rigKind 모션만 / 선택 오브젝트가 입을 수 있는 모션만. 모션의 주인은 rigKind다");
-        Toolbar.Children.Add(OnlyIn(WorkMode.Motion, ToolButton("motions.json 내보내기…", OnExportClick)));
-        Toolbar.Children.Add(OnlyIn(WorkMode.Emoji, EmojiExportButton()));
-        Button targets = ToolButton("게임 파일 자리…", (_, _) => OpenGameTargets());
-        ToolTip.SetTip(targets, "저장할 때마다 다시 쓸 게임 파일(motions.json · emojis.json)의 자리를 정한다 — 유니티 프로젝트 안. PC마다 한 번");
-        Toolbar.Children.Add(targets);
-        Toolbar.Children.Add(Separator());
         Toolbar.Children.Add(ToolButton("되돌리기", (_, _) => UndoCommand()));
         Toolbar.Children.Add(ToolButton("다시하기", (_, _) => RedoCommand()));
         Toolbar.Children.Add(Separator());
         BuildTween();
-        Button tween = ToolButton("트윈머신", (_, _) => OpenTween());
-        ToolTip.SetTip(tween, "트윈머신 창을 띄운다 — 앞 키와 뒤 키 사이의 값을 슬라이더로 골라 지금 프레임에 키로 놓는다(사이 포즈 · 오버슈트). 캐릭터 모션과 이모지 둘 다. 창은 떠 있는 채로 뷰포트 · 타임라인을 만진다");
-        Toolbar.Children.Add(tween);
-        Toolbar.Children.Add(ToolButton("설정…", (_, _) => OpenSettings()));
-        Toolbar.Children.Add(ToolButton("단축키 (F1)", (_, _) => OpenShortcuts()));
+        Toolbar.Children.Add(ToolButton("트윈머신", (_, _) => OpenTween()));
+        Toolbar.Children.Add(BuildViewMenu());
+        Toolbar.Children.Add(Popup("도구", ToolButton("초상 선택…", (_, _) => BrowsePortraits()),
+            ToolButton("그림 다시 읽기", (_, _) => ReloadPictures()), ToolButton("설정…", (_, _) => OpenSettings()),
+            ToolButton("단축키 (F1)", (_, _) => OpenShortcuts())));
+        DeliveryBadge.Click += (_, _) => OpenGameTargets();
+        Issues.Click += (_, _) => ProblemDrawer.IsVisible = !ProblemDrawer.IsVisible;
+        SizeChanged += (_, _) => ConstrainPanels();
     }
 
     private void BuildLeft()
@@ -950,6 +979,7 @@ public partial class MainWindow : Window
         _hierarchyMenu.Opening += (_, _) => RebuildHierarchyMenu();
         _hierarchy.AddHandler(PointerPressedEvent, OnHierarchyPointerPressed, RoutingStrategies.Tunnel);
         _hierarchy.KeyDown += OnHierarchyKeyDown;
+        _hierarchy.MaxHeight = 260;
         LeftPanel.Children.Add(_hierarchy);
         var plus = SmallButton("+ 캐릭터 리그", (_, _) => Guard("캐릭터 리그 만들기", () =>
             CreateObject(SceneObject.DefaultRig, _hierarchy.SelectedItem is TreeViewItem { Tag: { } tag } ? tag : null)));
@@ -962,25 +992,26 @@ public partial class MainWindow : Window
             {
                 plus,
                 SmallButton("삭제", (_, _) => Guard("오브젝트 삭제", RemoveObject)),
-                SmallButton("초상 PNG…", OnPickPortraitClick),
+                SmallButton("초상…", (_, _) => BrowsePortraits()),
             },
         });
         ToolTip.SetTip(_hierarchy, "PresentataionUIRoot › … › Stage{NN}Depth_{Layer}_Content › 오브젝트 › 자리/깊이/연기 › 컨트롤러 › 자식 오브젝트. 클릭 = 선택, 컨트롤러 클릭 = 채널 박스·매니퓰레이터의 손잡이(값을 넣거나 끌면 그 노드에 키가 생긴다). 우클릭 = 이름/복제/삭제/숨기기/레이어/만들기 메뉴(층 위에서 만들면 그 층에). 오브젝트끼리 부모·자식은 없다. '리그 노드 보기'(보기 설정)면 덤프 노드 26단. Del · Ctrl+D · Ctrl+Shift+N · F2");
 
-        LeftPanel.Children.Add(Header("모션"));
+        BuildLibrary();
         _motionList.SelectionChanged += (_, _) => OnMotionSelected();
-        LeftPanel.Children.Add(_motionList);
+        _libraryLeft.Children.Add(_motionList);
+        _libraryLeft.Children.Add(_noResults);
 
-        var addMotionButton = SmallButton("모션 추가", (_, _) => Guard("모션 추가", () => AddMotion()));
+        var addMotionButton = SmallButton("＋ 모션", (_, _) => Guard("모션 추가", () => AddMotion()));
         ToolTip.SetTip(addMotionButton, "이름(motion, motion_2…)·리그(선택 오브젝트의 rigKind)·길이 1초·끝 restore로 만든다 — 오른쪽 인스펙터에서 바꾼다");
-        LeftPanel.Children.Add(new StackPanel
+        _libraryLeft.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
-            Children = { addMotionButton, SmallButton("모션 삭제", (_, _) => Guard("모션 삭제", RemoveMotion)) },
+            Children = { addMotionButton, SmallButton("복제", (_, _) => Guard("복제", DuplicateSelection)), SmallButton("삭제", (_, _) => Guard("모션 삭제", RemoveMotion)) },
         });
 
-        Button addPresetButton = SmallButton("프리셋에서 추가", (_, _) => Guard("프리셋에서 추가", () => AddPreset()));
+        Button addPresetButton = SmallButton("프리셋 추가", (_, _) => Guard("프리셋에서 추가", () => AddPreset()));
         ToolTip.SetTip(addPresetButton, "컨트롤러 표 위에 지은 연기 9종(끄덕·젓기·깡충·움찔·떨림·숙임·바운스·호흡·돌아서기)을 선택 오브젝트의 리그로 더한다 — 이름은 id(겹치면 id_2…). 표가 없는 리그는 안 된다");
         _presetCombo.SelectionChanged += (_, _) =>
         {
@@ -990,7 +1021,7 @@ public partial class MainWindow : Window
             }
         };
         ToolTip.SetTip(_presetCombo, MotionPresets.All[0].Note);
-        LeftPanel.Children.Add(new StackPanel
+        _libraryLeft.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
@@ -1038,6 +1069,9 @@ public partial class MainWindow : Window
     {
         var panel = new StackPanel { Spacing = 4, Margin = new Avalonia.Thickness(0, 6, 0, 0) };
         panel.Children.Add(Labeled("이름", _motionName));
+        panel.Children.Add(Labeled("분류", _category));
+        panel.Children.Add(_uses);
+        OnCommit(_category, SetCategory);
         panel.Children.Add(Labeled("길이(초)", _motionDuration));
         panel.Children.Add(Labeled("종료 처리", _motionEnd));
         ToolTip.SetTip(_motionEnd, "모션이 끝난 뒤 — 복원(restore) = 시작 자세로 돌아간다 · 유지(commit) = 마지막 키 값이 남는다. 산출물(motions/2)의 end");
@@ -1048,12 +1082,14 @@ public partial class MainWindow : Window
         {
             if (text != m.Name)
             {
-                _session.Editor.RenameMotion(m.Name, text);
+                string old = m.Name;
+                _session.Editor.RenameMotion(old, text);
+                RenameLibraryItem(old, text);
 
                 // 클립 안에서 블록의 모션 이름을 바꾼 것이면 목록에서 고르지 않는다 — 고르면 클립이 풀린다(블록의 참조는 편집기가 따라 바꿨다).
                 if (SelectedClip is null)
                 {
-                    _motionList.SelectedItem = text;
+                    SelectMotion(text);
                 }
             }
         }));
@@ -1092,8 +1128,19 @@ public partial class MainWindow : Window
 
     private void OnDocumentReplaced()
     {
+        _refreshDepth++;
+        try
+        {
+            _motionList.SelectedItem = _clipList.SelectedItem = _emojiList.SelectedItem = null;
+            _filteredSelection = null;
+        }
+        finally { _refreshDepth--; }
+        _localLibrary = new();
+        _libraryQuery.Text = "";
+        _libraryFilter.SelectedIndex = 0;
         _session.Editor.Changed += (_, _) => OnEditorChanged();
         _viewport.ClearClipMutes();
+        ProblemDrawer.IsVisible = false;
         RefreshTitle();
         BindMotion(null);
         RefreshAll();
@@ -1126,6 +1173,7 @@ public partial class MainWindow : Window
         RefreshKeyInspector();
         RefreshProblems();
         StatusText.Text = _session.Status;
+        ToolTip.SetTip(StatusText, _session.Status);
     }
 
     private void RefreshMotionList()
@@ -1140,22 +1188,13 @@ public partial class MainWindow : Window
             List<string> names = _session.Editor.Document.Motions
                 .OrderBy(m => m.Rig, StringComparer.Ordinal).ThenBy(m => m.Name, StringComparer.Ordinal)
                 .Select(m => m.Name).ToList();
-            _motionList.ItemsSource = names;
-            _motionList.ItemTemplate ??= new Avalonia.Controls.Templates.FuncDataTemplate<string>((name, _) =>
-            {
-                MotionAsset? motion = _session.Editor.Document.Find(name);
-                bool fits = motion is null || _viewport.SelectedObject is not { } o || _session.Rig is null || ScenePreview.CanWear(_session.Rig, o, motion);
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Opacity = string.IsNullOrEmpty(name) ? 0.6 : fits ? 1 : 0.5 };
-                row.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(name) ? "(이름 없음 — 아래 문제 칸의 '이름 고치기')" : name, FontSize = 11 });
-                row.Children.Add(new TextBlock { Text = motion is null ? "" : motion.Rig + (fits ? "" : " · 안 맞음"), FontSize = 10, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center });
-                return row;
-            });
+            ConfigureLibrary(names, selected);
             int index = selected is null ? -1 : names.IndexOf(selected);
             _motionList.SelectedIndex = index;
 
             // 그래프가 이모지의 타임라인을 묶고 있으면 모션 목록에 없는 것이 맞다 — 다시 묶지 않는다
             // (다시 묶으면 시계가 처음으로 돌아가, 키를 놓을 때마다 0프레임으로 튀었다). 이모지가 사라진 것은 RefreshEmojis가 본다.
-            if (index < 0 && _graph.MotionName is { } bound && !EmojiAsset.IsTimelineName(bound, out _) && SelectedClip is null)
+            if (index < 0 && _filteredSelection == null && _graph.MotionName is { } bound && !EmojiAsset.IsTimelineName(bound, out _) && SelectedClip is null)
             {
                 BindMotion(null);
             }
@@ -1179,9 +1218,12 @@ public partial class MainWindow : Window
 
         if (SelectedMotion is not null)
         {
+            _filteredSelection = null;
+            _noResults.IsVisible = false;
             DeselectClip(); // 시간의 주인은 모션 · 클립 · 이모지 중 하나다
             DeselectEmoji();
             EnterWorkMode(WorkMode.Motion);
+            RememberMotion(SelectedMotion);
         }
 
         BindMotion(SelectedMotion);
@@ -1217,6 +1259,7 @@ public partial class MainWindow : Window
             _motionDefaultMode.IsEnabled = has;
 
             _motionName.Text = motion?.Name ?? "";
+            ShowLibraryDetails(motion);
             _motionDuration.Text = motion is null ? "" : motion.Duration.ToString("0.###", CultureInfo.InvariantCulture);
             _motionEnd.SelectedIndex = motion is null ? -1 : (int)motion.End;
             _motionDefaultMode.SelectedIndex = motion is null ? -1 : (int)motion.PreviewMode;
@@ -1236,7 +1279,8 @@ public partial class MainWindow : Window
             MotionAsset? motion = _graph.Motion;
             int count = _graph.Selection.Count;
             KeyAsset? single = count == 1 && motion is not null ? _graph.Selection.First().Resolve(motion) : null;
-            _keyValue.IsEnabled = count > 0;
+            _keyTime.IsEnabled = _keyValue.IsEnabled = count > 0;
+            _keyTime.Text = single is null ? (count > 0 ? "+=0" : "") : TimeText.Format(single.T, Display);
 
             _keyValue.Text = single is null ? (count > 0 ? "+=0" : "") : F(single.V);
             RefreshToolButtons();
@@ -1267,7 +1311,7 @@ public partial class MainWindow : Window
 
         rig ??= _viewport.SelectedObject?.Rig ?? SceneObject.DefaultRig;
         _session.Editor.AddMotion(name, rig, duration, end);
-        _motionList.SelectedItem = name;
+        SelectMotion(name);
     }
 
     /// <summary>프리셋에서 추가 — 콤보의 프리셋을 선택 오브젝트의 리그(없으면 character)로. 표가 없는 리그는 예외(상태줄).</summary>
@@ -1279,7 +1323,7 @@ public partial class MainWindow : Window
         string rig = _viewport.SelectedObject?.Rig ?? SceneObject.DefaultRig;
         ControllerRig table = _session.ControllersOf(rig) ?? throw new InvalidOperationException($"리그 '{rig}'에 컨트롤러 표가 없다 — 프리셋은 컨트롤러 위에 지은 것이다(presets/controllers.json).");
         string name = MotionPresets.Add(_session.Editor, preset, rig, table);
-        _motionList.SelectedItem = name;
+        SelectMotion(name);
         return name;
     }
 
@@ -1298,7 +1342,7 @@ public partial class MainWindow : Window
     /// 시각·값 칸: 숫자는 절대값, <c>+=</c>·<c>-=</c>·<c>*=</c>·<c>/=</c>는 상대. 선택 키 전부에 적용한다.
     /// 시각의 절대값은 키 하나일 때만(여러 키를 한 시각에 겹칠 수 없다).
     /// </summary>
-    /// <summary>값 칸 — 선택 키 전부에 적용(숫자는 절대값, +=·-=·*=·/=는 상대). 시각 칸은 없다(소유자, 2026-10-28): 시각은 끌거나 도프 시트로.</summary>
+
     private void ApplyValueToSelectedKeys(string text)
     {
         if (_refreshing || _graph.Motion is not { } motion || _graph.Selection.Count == 0 || !RelativeInput.TryParse(text, out Func<float, float> apply))

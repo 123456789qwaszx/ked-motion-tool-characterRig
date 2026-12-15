@@ -90,7 +90,7 @@ public class WorkModeShellTests
 
             string clip = window.AddClipFromForm();
             window.SelectClip(clip);
-            Assert.Equal(WorkMode.Motion, window.Mode);
+            Assert.Equal(WorkMode.Clip, window.Mode);
         });
     }
 

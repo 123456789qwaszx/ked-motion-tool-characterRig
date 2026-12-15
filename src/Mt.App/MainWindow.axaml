@@ -1,30 +1,53 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Mt.App.MainWindow"
-        Title="ked-motion-tool-characterRig"
-        Width="1400" Height="860"
-        MinWidth="960" MinHeight="600"
-        WindowStartupLocation="CenterScreen">
-    <!-- 뼈대만 XAML이다. 내용은 MainWindow.axaml.cs가 코드로 채운다 — VnTool과 같은 방식.
-         왼쪽 · 가운데 · 오른쪽 사이의 스플리터를 끌면 폭이 바뀌고 설정에 남는다. -->
+        Title="Character Rig"
+        Width="1400" Height="860" MinWidth="960" MinHeight="600"
+        Background="#12151C" Foreground="#E1E7F1" WindowStartupLocation="CenterScreen">
+    <Window.Styles>
+        <Style Selector="Button, ToggleButton"><Setter Property="CornerRadius" Value="4"/></Style>
+        <Style Selector="Button:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#344157"/></Style>
+        <Style Selector="ToggleButton:checked /template/ ContentPresenter"><Setter Property="Background" Value="#335690"/></Style>
+        <Style Selector="ListBox"><Setter Property="Background" Value="#151922"/></Style>
+        <Style Selector="ListBoxItem"><Setter Property="Padding" Value="8,4"/></Style>
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="#293F62"/></Style>
+        <Style Selector="TextBox"><Setter Property="Background" Value="#121620"/></Style>
+        <Style Selector="TabItem"><Setter Property="Padding" Value="6,3"/></Style>
+        <Style Selector="TabItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="MinHeight" Value="30"/></Style>
+    </Window.Styles>
     <DockPanel>
-        <StackPanel x:Name="Toolbar" DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="8,6" />
-        <Border DockPanel.Dock="Bottom" Padding="8,4" BorderThickness="0,1,0,0" BorderBrush="#33888888">
-            <StackPanel Spacing="2">
-                <TextBlock x:Name="StatusText" FontSize="11" Opacity="0.8" Text="ked-motion-tool-characterRig" />
-                <StackPanel x:Name="ProblemsPanel" Spacing="2" IsVisible="False" />
-            </StackPanel>
+        <Border DockPanel.Dock="Top" Background="#1D222D" BorderThickness="0,0,0,1" BorderBrush="#343B4B">
+            <DockPanel Margin="10,5">
+                <StackPanel x:Name="Toolbar" DockPanel.Dock="Left" Orientation="Horizontal" Spacing="5"/>
+                <TextBlock x:Name="ProjectLabel" Margin="12,0,2,0" VerticalAlignment="Center" TextAlignment="Right"
+                           TextTrimming="CharacterEllipsis" FontSize="12" Foreground="#B7C6DF"/>
+            </DockPanel>
         </Border>
-        <Grid x:Name="Shell" ColumnDefinitions="280,4,*,4,280">
-            <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="LeftPanel" Margin="8" Spacing="6" />
-            </ScrollViewer>
-            <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent" />
-            <Border x:Name="GraphHost" Grid.Column="2" Margin="4" />
-            <GridSplitter Grid.Column="3" ResizeDirection="Columns" Background="Transparent" />
-            <ScrollViewer Grid.Column="4" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="RightPanel" Margin="8" Spacing="6" />
-            </ScrollViewer>
+        <Border DockPanel.Dock="Bottom" Padding="10,4" Background="#1D222D" BorderThickness="0,1,0,0" BorderBrush="#343B4B">
+            <DockPanel>
+                <Button x:Name="Issues" DockPanel.Dock="Right" FontSize="12" Padding="8,2" Content="문제 0"/>
+                <Button x:Name="DeliveryBadge" DockPanel.Dock="Right" FontSize="12" Padding="8,2" Margin="4,0,6,0"/>
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontSize="12" Foreground="#B6C4D9" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+        <Grid>
+            <Grid x:Name="Shell" ColumnDefinitions="280,5,*,5,280">
+                <ScrollViewer Grid.Column="0" Background="#1B202B" HorizontalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="LeftPanel" Margin="9,8" Spacing="6"/>
+                </ScrollViewer>
+                <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent" />
+                <Border x:Name="GraphHost" Grid.Column="2" Margin="0,5" ClipToBounds="True"/>
+                <GridSplitter Grid.Column="3" ResizeDirection="Columns" Background="Transparent" />
+                <ScrollViewer Grid.Column="4" Background="#1B202B" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="RightPanel" Margin="9,8" Spacing="6"/>
+                </ScrollViewer>
+            </Grid>
+            <Border x:Name="ProblemDrawer" IsVisible="False" VerticalAlignment="Bottom" Background="#222935"
+                    BorderBrush="#51617A" BorderThickness="0,1,0,0" Padding="12,8">
+                <ScrollViewer MaxHeight="180" HorizontalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="ProblemsPanel" Spacing="4"/>
+                </ScrollViewer>
+            </Border>
         </Grid>
     </DockPanel>
 </Window>

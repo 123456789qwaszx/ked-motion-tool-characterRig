@@ -902,7 +902,7 @@ public partial class MainWindow
 
             if (path is not null)
             {
-                _session.Editor.SetEmojiRigImages(emoji.Name, rig.Name, rig.Images.Append(_session.DocumentRelative(path)));
+                _session.Editor.SetEmojiRigImages(emoji.Name, rig.Name, rig.Images.Append(ImportPicture(path)));
             }
         }
         catch (Exception exception)
@@ -946,7 +946,7 @@ public partial class MainWindow
 
             if (SelectedMotion is not null)
             {
-                _motionList.SelectedItem = null;
+                ClearMotion();
                 RefreshEmojiInspector();
                 return;
             }

@@ -71,6 +71,12 @@ public partial class MainWindow
         }
 
         AddSchemaChangeRows(schemaChange);
+        int count = ProblemsPanel.Children.Count;
+        Issues.Content = $"문제 {count}  " + (count == 0 ? "" : "▴");
+        Issues.IsEnabled = count > 0;
+        Issues.Foreground = count == 0 ? Brushes.LightGray :
+            problems.Any(p => p.Blocking) || emojiProblems.Any(p => p.Blocking) ? Brushes.Salmon : Brushes.Gold;
+        if (count == 0) ProblemDrawer.IsVisible = false;
     }
 
     /// <summary>

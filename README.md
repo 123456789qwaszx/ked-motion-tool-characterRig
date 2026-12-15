@@ -21,10 +21,12 @@
 dotnet run --project src/Mt.App/Mt.App.csproj
 ```
 
-1. 툴바 맨 앞에서 **캐릭터 모션 | 이모지** 가운데 할 일을 고른다.
-2. 예시를 연다: **열기…** → `examples/emoji/emoji-examples.motion-authoring.json`(이모지 견본 셋).
-3. 캐릭터 모션은 왼쪽 **프리셋에서 추가**로 시작해 보거나, 런타임의 `motions.json`을 **가져오기**로 읽는다.
+1. 툴바 맨 앞에서 **모션 · 클립 · 이모지** 가운데 할 일을 고른다.
+2. 예시를 연다. **파일 → 열기…** → `examples/emoji/emoji-examples.motion-authoring.json`(이모지 견본 셋).
+3. 캐릭터 모션은 왼쪽 **프리셋 추가**로 시작해 보거나, 런타임의 `motions.json`을 **파일 → motions.json 가져오기…**로 읽는다.
 4. 고친 뒤 **저장**(저작 원본 `*.motion-authoring.json`) → **내보내기**(`motions.json` · `emojis.json`). 아래 문제 칸에 막는 문제가 없어야 나간다.
+
+[세 작업 화면과 Story Tools 연결 방법](docs/USER-GUIDE.md#2-화면)
 
 리그 덤프를 따로 싣지 않으면 내장본을 쓴다. 조작은 마야를 따른다 — **F1**이 단축키 표다.
 

@@ -81,5 +81,5 @@ internal static class RenderShots
 
     public static bool Enabled => Directory is not null;
 
-    public static AppBuilder UseSkiaIfRendering(this AppBuilder builder) => Enabled ? builder.UseSkia() : builder;
+    public static AppBuilder UseSkiaIfRendering(this AppBuilder builder) => Enabled ? builder.UseSkia().WithInterFont().With(new Avalonia.Media.FontManagerOptions { DefaultFamilyName = "fonts:Inter#Inter" }) : builder;
 }

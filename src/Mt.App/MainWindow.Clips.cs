@@ -74,14 +74,15 @@ public partial class MainWindow
 
     private void BuildClipLeft()
     {
-        LeftPanel.Children.Add(Header("클립"));
+        _clipLeft.Children.Add(Header("클립"));
         _clipList.SelectionChanged += (_, _) => OnClipSelected();
         ToolTip.SetTip(_clipList, "연출 클립 — 여러 출연자의 모션을 시간차로 놓은 시간표. 고르면 뷰포트·타임 슬라이더가 클립 전체를 재생한다(모션 선택은 풀린다). 키는 모션을 골라 고친다");
-        LeftPanel.Children.Add(_clipList);
+        _clipList.MaxHeight = 180;
+        _clipLeft.Children.Add(_clipList);
 
         Button add = SmallButton("클립 추가", (_, _) => Guard("클립 추가", () => AddClip()));
         ToolTip.SetTip(add, "이름 clip, clip_2…로 만든다 — 지금 씬이 시작 상태로 적힌다. 오른쪽 '클립' 탭에서 이름·길이·배역을 바꾼다");
-        LeftPanel.Children.Add(new StackPanel
+        _clipLeft.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
@@ -191,7 +192,7 @@ public partial class MainWindow
 
         double local = Math.Clamp(_viewport.Time - block.At, 0, motion.Duration);
         string? actor = clip.FindRole(clip.Tracks[track].Role)?.Object;
-        _motionList.SelectedItem = motion.Name;
+        SelectMotion(motion.Name);
 
         if (actor is not null && _viewport.Scene?.Find(actor) is not null)
         {
@@ -320,13 +321,13 @@ public partial class MainWindow
         if (SelectedClip is not null)
         {
             DeselectEmoji(); // 시간의 주인은 하나
-            EnterWorkMode(WorkMode.Motion);
+            EnterWorkMode(WorkMode.Clip);
         }
 
         if (SelectedClip is not null && SelectedMotion is not null)
         {
             // 모션 선택을 푼다 — 그 알림(OnMotionSelected)이 BindMotion(null)을 불러 뷰포트가 클립을 묶는다.
-            _motionList.SelectedItem = null;
+            ClearMotion();
         }
         else
         {
@@ -473,6 +474,7 @@ public partial class MainWindow
                 FontWeight = FontWeight.SemiBold,
                 TextWrapping = TextWrapping.Wrap,
             });
+            _clipBlock.Children.Add(SmallButton("이 블록만 따로 복제", (_, _) => Guard("모션 복제", () => _timeline.MakeSelectedUnique())));
             _clipBlock.Children.Add(BlockNumber("반복(번)", block.Cycles, v => b => b.Repeat = v is null ? null : (int)Math.Round(v.Value),
                 "그 모션을 이어서 몇 번 도는가 — 같은 블록을 끝에 이어 놓은 것과 같다(유지 모션은 돌 때마다 쌓이고, 복원 모션은 매번 처음 자세에서 다시 돈다). 비우면 한 번"));
 

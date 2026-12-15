@@ -27,6 +27,7 @@ public partial class MainWindow
     private void RefreshTitle()
     {
         string name = _session.DocumentPath is { } path ? Path.GetFileName(path) : "새 문서";
+        RefreshProject();
         Title = $"{name}{(_session.IsDirty ? " •" : "")} — {AppTitle}";
     }
 
