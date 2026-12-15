@@ -1,0 +1,83 @@
+# CharacterRig 편집기 구조
+
+키 하나를 옮겼을 때 문서와 화면이 어떻게 바뀌는지, 실행 취소와 저장은 어떤 상태를 다루는지 설명한다. 파일별 위치와 테스트 명령은 [유지보수 안내](MAINTENANCE.md)에 있다.
+
+## 1. 프로젝트 참조
+
+화살표는 각 `.csproj`에서 직접 참조하는 프로젝트를 가리킨다.
+
+```mermaid
+flowchart TD
+    App[Mt.App] --> UI[Mt.Graph.Avalonia]
+    App --> Authoring[Mt.Authoring]
+    Cli[Mt.Cli] --> Authoring
+    UI --> Graph[Mt.Graph]
+    Authoring --> Graph
+    Authoring --> Core[Ked.Presentation.Core]
+    Graph --> Core
+```
+
+- **Mt.Graph**에는 모션·곡선·키 모델과 선택, 스냅, 키 계산이 있다. 네임스페이스가 `Mt.Authoring.Model`이어도 [MotionAsset.cs](../src/Mt.Graph/Model/MotionAsset.cs)는 이 프로젝트에서 빌드한다.
+- **Mt.Graph.Avalonia**는 호스트의 편집기를 [IGraphEditor](../src/Mt.Graph/Graph/IGraphEditor.cs)로 받는다. Story Tools도 두 그래프 프로젝트를 복사해 사용한다. 공개 API를 고칠 때는 그쪽 구현과 호출부도 확인한다.
+- **Mt.Authoring**은 문서와 편집 이력, 리그, 포즈 평가, 검증, 파일 출력을 맡는다. 창과 CLI가 공통으로 지킬 규칙은 여기에 둔다. **Mt.App**은 Avalonia 입력과 표시, 문서 세션을 맡고 **Mt.Cli**는 명령줄 인자를 해석한다.
+- **Ked.Presentation.Core**는 런타임에서 가져온 사본이다. 원본 경로와 반입 절차는 [vendoring.md](../src/Ked.Presentation.Core/vendoring.md)에 있다.
+
+## 2. 키를 옮기고 놓을 때
+
+아래는 그래프에서 기존 키를 다른 시각으로 옮겨 확정하는 경우다. 선택만 바뀌거나 조작을 취소할 때는 문서 편집을 요청하지 않는다.
+
+```mermaid
+sequenceDiagram
+    participant G as GraphEditorView
+    participant E as MotionEditor
+    participant S as DocumentSession
+    participant W as MainWindow
+    G->>G: 드래그 중 복사한 키로 미리보기
+    G->>E: 놓을 때 SetKeysMany
+    E->>E: Batch 확정 및 이력 한 칸 추가
+    E->>S: Changed
+    S->>W: EditorChanged
+    W->>W: 제목과 검사기 및 문제 목록 갱신
+    E->>G: GraphChanged
+    G->>G: 곡선 다시 읽기 및 선택 정리
+    G->>W: CurvesChanged
+    W->>W: 활성 곡선과 채널 박스 갱신
+    G->>G: 결과 시각으로 키 다시 선택
+```
+
+[포인터 처리](../src/Mt.Graph.Avalonia/GraphEditorView.Pointer.cs)에서 시작해 [편집 이력](../src/Mt.Authoring/Editing/MotionEditor.History.cs)의 `Notify`까지 따라간다. `Changed`가 끝난 뒤 `GraphChanged`가 온다. 이 순서는 `Notify`가 보장한다. 같은 이벤트를 듣는 개별 뷰의 등록 순서에 의존하지 않는다.
+
+- **화면 갱신** — 모션 또는 클립 안에서 키만 바꾸면 `MainWindow.OnEditorChanged`가 목록과 씬 계층을 다시 만들지 않는다. 이모지 키를 바꾸면 수명 표시까지 갱신한다. 채널 박스와 트윈 안내는 그래프가 새 곡선과 선택을 읽은 뒤 갱신한다.
+- **선택 복원** — 키 순서가 바뀔 수 있으므로 `KeySelection.SetByTime`에 곡선과 결과 시각을 넘긴다. `KeyOps.IndexAt`은 정렬된 키에서 허용 오차 안의 첫 항목을 찾는다. 드래그 중 순서가 바뀐 임시 목록에는 적용하지 않는다.
+- **잠금과 삭제** — 그래프에서 편집할 수 없는 곡선과 키를 걸러낸 뒤 [MainWindow.Selection.cs](../src/Mt.App/MainWindow.Selection.cs)가 도프 시트와 뷰포트에 활성 곡선을 전달한다.
+
+## 3. 실행 취소와 문서 교체
+
+| 작업 | 이력과 화면에서 확인할 점 |
+|---|---|
+| 키 명령 여러 개 | 바깥 `Batch`가 전후 스냅샷을 비교한다. 문서와 외부 상태가 모두 그대로면 이력과 다시 실행 목록을 유지한다. |
+| 트윈 슬라이더 | `BeginGesture`로 시작하고 `GestureChanged`로 중간값을 알린다. `EndGesture`에서 한 번 확정한다. `CancelGesture`는 시작할 때의 문서와 외부 상태를 복원한다. |
+| 키 없는 포즈 | [ViewportView.Pending.cs](../src/Mt.App/Views/ViewportView.Pending.cs)가 `RecordExternal`로 복원 동작을 등록한다. 포즈만 바뀐 칸은 문서 스냅샷이 없으며 저장 상태도 바꾸지 않는다. |
+| 문서 편집 실행 취소·다시 실행 | `Replay`가 문서와 포즈를 복원하고 `Structure`를 알린다. 기존 자산 객체를 계속 쓰면 편집 대상이 어긋난다. 현재 `Editor.Document`에서 이름과 축으로 다시 찾는다. |
+| 다른 파일 열기 | [DocumentSession.Replace](../src/Mt.App/Services/DocumentSession.cs)가 이전 편집기의 구독을 해제하고 새 편집기로 바꾼 뒤 `DocumentReplaced`를 보낸다. 창은 새 편집기에 뷰를 연결한다. |
+
+**저장 여부**는 `DocumentSession.IsDirty`가 판정한다. `StateId`는 실행 취소로 저장 시점에 돌아오면 같은 값이 된다. 진행 중인 제스처에 변경이 있으면 `HasGestureChanges`도 확인한다. **캐시 갱신**에는 `Revision`을 쓴다. 문서를 실행 취소해도 이 번호는 증가한다. 제스처 취소로 같은 번호에 다른 문서 객체가 올 수 있다.
+
+## 4. 재생 시각과 포즈
+
+재생 헤드가 어긋나면 [MainWindow.TimeSync.cs](../src/Mt.App/MainWindow.TimeSync.cs)에서 이동을 요청한 쪽을 먼저 찾는다. 그래프·도프 시트의 요청은 뷰포트를 움직인다. 뷰포트가 보낸 알림은 현재 시각을 읽어 패널에 표시한다. 가로 눈금과 확대율은 [MainWindow.TimeAxes.cs](../src/Mt.App/MainWindow.TimeAxes.cs)에서 따로 맞춘다.
+
+예를 들어 0.1초에 시작하는 0.5초 모션을 두 번 반복하면 무대 0.8초는 두 번째 회차의 0.2초다. 정확히 0.6초에서는 첫 회차의 끝 키인 0.5초를 편집한다. 키 명령과 포즈 평가 모두 [뷰포트 시계](../src/Mt.App/Views/ViewportView.Playback.cs)의 현재 회차를 사용한다.
+
+| 보이는 증상 | 먼저 확인할 상태 |
+|---|---|
+| 이동한 키의 잔상이나 눈금이 남는다 | [MotionEditor.KeyTimes.cs](../src/Mt.Authoring/Editing/MotionEditor.KeyTimes.cs)의 `TimesFor`는 모션 객체와 `Revision`을 비교한다. 전체 시각과 선택 축 시각을 따로 저장하고, 축 집합이 바뀌면 선택 축 시각을 다시 구한다. |
+| 키를 고쳤는데 포즈가 그대로다 | [MotionPreviewCache.cs](../src/Mt.Authoring/Preview/MotionPreviewCache.cs)는 모션과 이모지 변환 결과를 보관한다. 문서 객체나 `Revision`이 바뀌면 기본 변환을 비운다. 탄젠트 미리보기 교체 시 `SetPreview`가 임시 변환을 비운다. |
+| 트윈을 끌거나 복원할 때만 값이 어긋난다 | 두 캐시는 편집·복원 중에 확정본의 값을 재사용하지 않는다. `IsEditing`과 `IsRestoring`을 확인한다. |
+| 키를 놓기 전과 잔상의 자세가 다르다 | [ViewportView.Pose.cs](../src/Mt.App/Views/ViewportView.Pose.cs)의 `CurrentPose`는 들고 있는 포즈나 미확정 축을 반영한다. 잔상과 궤적은 `PoseAt`으로 해당 시각의 씬을 평가한다. |
+
+## 5. 열기와 저장의 경계
+
+1. **창 열기** — [Program.cs](../src/Mt.App/Program.cs)가 같은 저작본을 연 창에 모션과 미리보기 조건을 전달한다. 전달되지 않으면 [App.axaml.cs](../src/Mt.App/App.axaml.cs)가 첫 위치 인자와 `--motion=`, `--project=`, `--preview=`를 읽어 창을 연다. Story Tools에서 받은 [MotionCue](../src/Mt.App/Services/MotionCue.cs)는 임시 재생 조건이다.
+2. **저작본 저장** — [DocumentSession.Storage.cs](../src/Mt.App/Services/DocumentSession.Storage.cs)가 같은 경로의 원본 변경 여부를 검사하고 제스처를 확정한다. `AtomicFile`로 저작본을 교체한 뒤 저장한 `StateId`를 기록한다. 자동 저장은 복구본만 쓰며 제스처 중에는 건너뛴다.
+3. **게임 파일 반영** — 저작본 옆 `<이름>.game.json`에 지정된 파일은 [GameDelivery.cs](../src/Mt.Authoring/Delivery/GameDelivery.cs)가 처리한다. 저작본이 저장돼도 대상 미지정, 검증 실패, 외부 변경 등으로 게임 파일이 갱신되지 않을 수 있다. `LastDelivery`와 `DeliveryError`, [상태 표시](../src/Mt.App/MainWindow.Project.cs)를 확인한다.

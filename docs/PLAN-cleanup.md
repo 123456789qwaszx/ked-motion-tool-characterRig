@@ -1,4 +1,23 @@
-# PLAN-cleanup — 정리
+# CharacterRig 정리 기록
+
+## 2026-12-16 유지보수 M01–M08
+
+편집 기능과 저작본·산출물 형식을 유지했다. 전체 테스트 기준과 남은 환경 검증은 [유지보수 안내](MAINTENANCE.md)에 기록했다.
+
+| 단계 | 변경과 결정 | 근거 |
+|---|---|---|
+| M01 | 미사용 내부 테스트 접근점 14개를 제거하고 아웃라이너 안내를 실제 동작에 맞췄다. | [0bce7b7](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/0bce7b758f81480771f79a72173e5d730cadd9cb) |
+| M02 | 설정 화면과 테스트가 같은 경로로 뼈대 표시를 바꾼다. 배치 이벤트는 창을 만들 때 한 번 연결한다. | [021f47b](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/021f47b316d9f2058c15705f027e19499f8905c0) |
+| M03 | 정렬된 키에서 첫 일치 항목을 찾고 여러 축의 선택을 한 번에 복원한다. | [c351561](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/c351561a5db63e1932f634414880b6678b5a4604) |
+| M04 | 문서를 교체할 때 이전 편집기의 구독을 해제하고, 클립에서 키만 움직일 때 목록과 계층을 유지한다. | [1e4368a](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/1e4368a947c85942ff4606d8a68568b365d29708) |
+| M05 | 그래프 입력·히트 테스트·미리보기를 분리했다. 드래그 취소 시 기존 선택을 보존한다. | [939ed80](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/939ed80849b65da23f85e5e11f103b992ac4e0c7) |
+| M06 | 뷰포트의 시계·포즈 평가·미확정 축·그리기를 분리하고 이모지 편집 중 변환 결과를 갱신한다. | [b51a79a](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/b51a79ab89900ced77a1451dedaa943ba8d5e0ab) |
+| M07 | 선택과 시간 동기화를 분리했다. 반복 블록과 이모지 수명 보기에서 현재 편집할 프레임을 다시 구한다. | [0ca1e5a](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/0ca1e5a6e7fa31ef95bbb9c534a77921eb3ced09) |
+| M08 | 프로젝트 참조와 편집·복원·저장 흐름을 문서화하고 코드 위치와 검증 명령을 갱신했다. | [구조](ARCHITECTURE.md) · [검증](MAINTENANCE.md) |
+
+## 이전 정리 계획과 당시 조사
+
+아래 내용은 2026년 11월부터 진행한 조사와 결정 기록이다. 당시의 건수와 미해결 목록을 현재 상태로 해석하지 않는다.
 
 이 툴은 작가용 시나리오 툴(VnTool)에서 갈라져 나와 여러 번 방향을 바꿨다 — 캐릭터 모션 → 씬 → 연출 클립 → 이모지 → 화면 개편.
 그 사이에 안 쓰게 된 것, 길이 둘인 것, 지난 사실을 적은 문서가 쌓였다. 사용 설명서를 쓰기 전에 걷어 낸다(소유자, 2026-11-12).

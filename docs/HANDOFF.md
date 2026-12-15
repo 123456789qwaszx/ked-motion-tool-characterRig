@@ -1,8 +1,8 @@
-# 인수인계 — ked-motion-tool-characterRig
+# CharacterRig 인수인계
 
-이 저장소의 일을 이어받는 사람(세션)이 먼저 읽는다. 쓰는 법은 [`guide/README.md`](guide/README.md)(그림 설명서) · [`USER-GUIDE.md`](USER-GUIDE.md)(화면) · [`AUTHORING-FILES.md`](AUTHORING-FILES.md)(파일), 코드를 고치는 절차는
-[`MAINTENANCE.md`](MAINTENANCE.md), 방향은 [`PLAN-characterRig.md`](PLAN-characterRig.md), 지금 하는 일은 [`PLAN-cleanup.md`](PLAN-cleanup.md), 앞 세션이 멈춘 자리는 [`SESSION-HANDOFF.md`](SESSION-HANDOFF.md).
-문서와 코드가 다르면 코드와 테스트가 이긴다. (2026-11-12 다시 씀)
+**2026-12-16 · 유지보수 M01–M08 완료** · [변경 기록](PLAN-cleanup.md) · [아키텍처](ARCHITECTURE.md) · [빌드와 검증](MAINTENANCE.md)
+
+사용법은 [그림 설명서](guide/README.md), [화면 조작](USER-GUIDE.md), [파일과 CLI](AUTHORING-FILES.md)에서 찾는다. 설계의 배경은 [저장소 방향](PLAN-characterRig.md)과 [이전 계획서](history/README.md)에 있다.
 
 ## 1. 무엇인가
 
@@ -11,59 +11,39 @@
 
 | 만드는 것 | 화면 | 내보내는 것 |
 |---|---|---|
-| 캐릭터 모션 | "캐릭터 모션" 모드 — 모션 목록 · 하이어아키 · 채널 박스 · 그래프 | `motions.json` (`motions/2`) |
-| 이모지 | "이모지" 모드 — 이모지 목록 · 그림 목록 · 수명의 띠 · 그래프 | `emojis.json` (`emojis/2`) |
-| 연출 클립 | 캐릭터 모션 모드(클립을 고르면 그래프 위에 타임라인이 선다) — 모션 블록을 배역 · 트랙에 놓아 겹쳐 본다 | 굽기로 모션 하나가 되어 `motions.json`으로 |
+| 캐릭터 모션 | 모션 — 모션 목록 · 하이어아키 · 채널 박스 · 그래프 | `motions.json` (`motions/2`) |
+| 이모지 | 이모지 — 이모지 목록 · 그림 목록 · 수명의 띠 · 그래프 | `emojis.json` (`emojis/2`) |
+| 연출 클립 | 클립 — 배역별 트랙에 모션 블록을 놓고, 선택한 블록의 원본 모션을 그래프에서 편집한다 | 굽기로 모션 하나가 되어 `motions.json`으로 |
 
 - 저장소 `123456789qwaszx/ked-motion-tool-characterRig`. 일은 **`dev`**에서 한다(`main`은 릴리스한 판 — `MAINTENANCE.md` §4.8). CI는 푸시와 PR에서 빌드 · 테스트(Linux).
 - .NET 10 SDK · Avalonia 12 · xunit + Avalonia.Headless(화면) · NUnit(코어 사본의 테스트).
-- 따로 뜨는 창: 새 이모지 · 트윈머신 · 설정 · 단축키(F1).
+- 새 이모지, 트윈머신, 비교, 설정, 단축키(F1)는 별도 창으로 열린다.
 
-## 2. 정해진 것 (다시 논하지 않는다)
+## 2. 편집기와 런타임의 역할
 
 | 결정 | 뜻 |
 |---|---|
 | **구조는 유니티가 정한다** | 리그 · 노드 · 컨트롤러 표는 런타임의 덤프(`rig-schemas.json`)가 유일한 진실이다. 툴은 리그를 짓지 않는다. 이모지는 리그의 **틀**만 런타임이 정하고, 그림이 몇 장인가 · 이름 · 키는 툴이 정한다 |
 | **코어 사본은 고치지 않는다** | `src/Ked.Presentation.Core`는 런타임 코어의 사본. 흐름은 한 방향(런타임 → 사본). 필요한 것은 런타임에서 먼저 정한다 — `vendoring.md` |
 | **형식을 이끌지 않는다** | `motions/2` · `emojis/2`는 런타임의 형식이다. 툴이 먼저 바꾸지 않는다 |
-| **보이는 것 = 재생하는 것** | 미리보기의 포즈는 코어의 함수(`MotionMath` · `EmojiPlayback` · 리듀서)로만 만든다. 화면용 근사식을 두지 않는다 |
+| **포즈 평가** | 런타임 코어로 모션과 이모지를 평가한다. 초상 크기는 툴의 `PortraitLayout`이 높이에 맞추므로 원본 픽셀 크기를 적용한 런타임과 다를 수 있다 |
 | **진실은 저작 원본** | `*.motion-authoring.json`(`motion-authoring/3`)이 주인이고 `motions.json` · `emojis.json`은 산출물이다 |
-| **편집은 `MotionEditor`만 지난다** | 조작 하나 = 되돌리기 한 칸. 같은 값은 기록하지 않는다. 테스트가 `editor.Revision`으로 본다 |
-| **재생 기준은 파일에 없다** | 상대값/절대값은 대본의 `<<motion>>`이 정한다. 툴의 "재생 기준"은 키 값을 읽는 렌즈다 |
+| **편집 이력** | `MotionEditor`에서 한 조작을 한 칸으로 묶는다. 문서 변경은 `Revision`, 저장 지점은 `StateId`, 키 없는 포즈는 `RecordExternal`과 뷰포트 상태로 확인한다 |
+| **재생 기준** | 저작본의 `previewMode`는 편집용이다. 런타임의 상대·절대 재생은 대본에서 정한다. Story Tools가 전달한 미리보기 조건은 저작본에 기록하지 않는다 |
 | **조작은 마야** | 단축키 · 그래프 · 타임 슬라이더 · 트윈머신. 표는 F1 |
 | **이 툴이 하지 않는 것** | 카메라를 움직이는 것 · 컷 · 세트 · 화면 전환(형제 저장소의 일). 대본(Yarn) · 커맨드. 씬은 "캐릭터를 세워 보는 자리"이고 하나만 쓴다(멈춘 카메라 값은 있다) |
-| **안 쓰는 기능은 흔적 없이 지운다** | 코드 · 주석 · 문서 · 테스트까지 |
+| **공유 코드** | `Mt.Graph`와 `Mt.Graph.Avalonia`는 Story Tools도 사용한다. 공개 API의 사용처를 확인하고 직렬화 필드는 저장·내보내기 결과로 검증한다 |
 
-## 3. 구조
+## 3. 작업별 시작점
 
-```
-Ked.Presentation.Core  (런타임 코어의 사본 — netstandard2.1 · C# 9, 고치지 않는다)
-   └─► Mt.Graph        (커브의 모델과 그래프의 산수 — Avalonia · 저작본 · 리그를 모른다. ked-story-tools가 사본으로 들인다)
-          Model/          MotionAsset · ChannelAsset · KeyAsset · ChannelKind (네임스페이스는 Mt.Authoring.Model 그대로)
-          Graph/          순수 함수 — 좌표 · 히트 · 탄젠트 · 스냅 · 키 연산 · 선택 · TweenMath, IGraphEditor(그래프가 편집기에 바라는 것)
-   └─► Mt.Authoring    (도메인 — Avalonia를 모른다)
-          Model/          MotionDocument · SceneAsset · ClipAsset · EmojiAsset · EmojiLife · EmojiMoves
-          Editing/        MotionEditor(+ .Clips · .Emojis) — 모든 편집의 통로, 스냅샷 되돌리기, 끄는 조작(BeginGesture…)
-          Serialization/  MotionDocumentJson(저작 원본) · MotionsJson(motions/2)
-          Schema/         SchemaContract(문서가 스키마를 지키는가 — 막는 문제) · SchemaDiff(덤프가 달라졌을 때)
-          Validation/     Motion · Clip · Emoji 검증, MotionFixes(돕는 손), MotionExport · EmojiExport
-          Rig/            RigSchemaFile · BuiltinTuning(내장 덤프) · ControllersFile · EmojiRigFrame · EmojiLocatorFile · 깊이 · focus · 기준 해상도
-          Preview/        ScenePreview · MotionPreview · ClipPreview · ClipBake · EmojiPreview · PoseEdit · PlaybackClock
-          Graph/          도프 행(리그를 안다 — 나머지 그래프의 산수는 Mt.Graph로 갔다)
-          Presets/ · Settings/
-   ├─► Mt.Graph.Avalonia   GraphEditorView — 그래프 에디터의 화면. IGraphEditor만 안다(ked-story-tools가 사본으로 들인다)
-   ├─► Mt.App          (Avalonia — 그리기와 입력)
-   │      MainWindow.*.cs   셸. 맡은 일별 partial: Mode · Tools · Shortcuts · Settings · Files · Document · Scene · ChannelBox · Outliner ·
-   │                        Problems · Clips · Emojis · Life · NewEmoji · Tween (+ axaml.cs = 필드 · 화면 짜기 · 모션 목록 · 명령)
-   │      Views/            ViewportView(+ .Emoji) · DopeSheetView · TimeSliderView · RangeSliderView ·
-   │                        ClipTimelineView · EmojiLifeStripView
-   │      Services/         DocumentSession — 경로 · 덤프 · 자산 동기화 · 저장 · 내보내기 · 자동 저장
-   └─► Mt.Cli          mt info · validate · export · emojis · pose · bake + 만들기(new · add-motion · add-emoji · key · remove · controllers · presets)
-tests/    Ked.Presentation.Core.Tests(NUnit) · Mt.Authoring.Tests · Mt.App.Tests(헤드리스 — HeadlessUi.Run)
-examples/ emoji/ — 런타임의 이모지 견본 셋(빌더 tests/Mt.Authoring.Tests/EmojiExamples.cs가 쓴다) · authoring/ — 손으로 쓴 예시(AUTHORING-FILES.md)
-library/  실제로 쓸 세트 — 연출 카드의 몸짓 · 감정 아이콘을 저작본 하나(cards.motion-authoring.json)에. from-catalog.py가 참고집에서 짓는다. 그림(art/)은 git 밖, 고친 뒤 export.cmd(.sh)로 export/를 다시 내고 LibraryTests가 둘이 같은지 본다
-tools/    유니티 프리팹에서 무대 뼈대를 다시 뽑는 스크립트
-```
+| 하려는 일 | 먼저 읽을 곳 |
+|---|---|
+| 키를 움직인 뒤 다른 화면이 따라오지 않는다 | [키 편집과 알림 순서](ARCHITECTURE.md#2-키를-옮기고-놓을-때) |
+| 저장 표시가 남거나 실행 취소 후 다른 키가 바뀐다 | [이력과 문서 교체](ARCHITECTURE.md#3-실행-취소와-문서-교체) |
+| 클립의 반복 경계, 이모지 수명, 잔상이 어긋난다 | [시각 변환과 캐시](ARCHITECTURE.md#4-재생-시각과-포즈) |
+| 저작본은 저장됐는데 플레이어에서 바뀌지 않는다 | [파일 반영 흐름](ARCHITECTURE.md#5-열기와-저장의-경계) · [게임 파일 자리](../src/Mt.Authoring/Delivery/GameDelivery.cs) |
+| 편집 지연을 측정한다 | [성능 측정 조건과 명령](PERFORMANCE.md) |
+| 화면 구성을 검토한다 | [변경 전 UX 조사](UX-REVIEW.md) · [현재 작업 흐름](USER-GUIDE.md) |
 
 ## 4. 파일과 형식
 
@@ -74,29 +54,30 @@ tools/    유니티 프리팹에서 무대 뼈대를 다시 뽑는 스크립트
 | `emojis.json` | `emojis/2` | 런타임 | 구간마다 따로 선 클립. 내보낸 것을 런타임 로더로 다시 읽어 본다 |
 | `ExportedTuning/rig-schemas.json` 외 | 유니티 덤프 | 런타임 | 내장본 `Mt.Authoring/Defaults/ExportedTuning`. 덤프 옆의 깊이 · focus · 기준 해상도 · 컨트롤러 표 · 이모지 자리 표도 읽는다 |
 | `controllers.json` | `controllers/1` | 리거 | 손잡이 표. 내장본 `Defaults/controllers.json` |
+| `<이름>.game.json` | `ked-motion-game/1` | 이 툴 | 저작본 기준 게임 파일 경로와 마지막으로 반영한 내용의 지문 |
 | `settings.json` | 툴 내부 | 사용자 | `%APPDATA%/ked-motion-tool-characterRig/` |
 
 읽는 것은 지금 형식뿐이다 — 옛 형식을 옮겨 읽는 길(마이그레이션)은 두지 않는다. 다른 판의 저작본은 거부하고, 지운 기능의 흔적이 든 문서는 검증이 문제로 알린다.
 
-## 5. 연관 저장소
+## 5. 연관 저장소와 견본
 
-| 저장소 | 관계 |
+| 대상 | 변경 방향 |
 |---|---|
-| `ked-presentation-runtime` | **정본.** 코어 · 리그 스키마 · 덤프 · 이모지의 정의와 재생. 소유자가 직접 커밋한다 |
-| `ked-stage-runtime` | 코어 사본의 옛 출처(분리본). 사본은 2026-11-22에 정본(`ked-presentation-runtime` `b56a2ebc`)에서 통째로 다시 들였고, 지금은 `7847bf63`(12-03, 런타임 `dev`)과 같다 — 이제 이 저장소와는 닿는 것이 없다(`vendoring.md`) |
-| `ked-motion-tool-extend` | 형제 — 컷(씬 + 카메라 + 타임라인) |
-| `ked-motion-tool-screenTransition` | 형제 — 화면 전환 |
+| `ked-presentation-runtime` | 코어와 덤프의 원본이다. [반입 기록](../src/Ked.Presentation.Core/vendoring.md)과 [런처용 버전 정보](../release.json)의 커밋을 대조한다. 무대 등가 견본은 반대로 툴에서 런타임으로 전달한다. |
+| `ked-story-tools` | 그래프 모듈을 복사해 사용한다. 저작본을 열 때 모션 이름과 미리보기 조건도 전달한다. |
+| `ked-launcher` | 릴리스의 `release.json`을 읽고 저작본 경로를 전달한다. |
+| `ked-motion-tool-extend` · `ked-motion-tool-screenTransition` | 컷과 화면 전환을 각각 담당한다. 설정 파일은 도구별로 분리한다. |
 
-세 툴은 같은 출발점에서 갈라졌다. 설정 파일은 툴마다 따로 둔다.
+[이모지 견본](../examples/emoji/README.md)은 `EmojiExamples.cs`에서 만들고 [파일 예시](../examples/authoring/)는 `AuthoringExampleTests`로 검증한다. [연출 카드 모음](../library/README.md)은 `LibraryTests`가 저작본에서 다시 내보낸 결과와 저장된 산출물을 비교한다.
 
-## 6. 지금 어디인가 (2026-11-12)
+## 6. 검증 범위
 
-- 끝난 것: 이모지(새 정의, `emojis/2`) · 화면 다시 짜기(모드 · 수명의 띠 · 인물 · 움직임 가져오기 · 새 이모지) · 트윈머신 · **정리 1단계**(`PLAN-cleanup.md`).
-- 끝난 것(이어서): **2단계 설명서** — `USER-GUIDE.md`(화면) · `AUTHORING-FILES.md`(파일 · `mt`).
-- 다음: **3단계** — 불편을 모아 하나씩 고친다.
-- 남은 빚: 코어 사본의 전체 재반입 · Windows 패키지와 그 CI.
-- 헤드리스가 못 보는 것(사람이 확인한다): 실제 끌어다 놓기 · 파일 고르는 창 · 따로 뜨는 창이 위에 머무는가 · 한글 입력.
+[유지보수 안내](MAINTENANCE.md)의 같은 기준 커밋에서 빌드와 세 테스트 프로젝트의 결과를 확인한다. Linux 헤드리스에서 확인할 수 있는 것은 입력 처리, 문서 상태, Skia 렌더링이다. Windows 배포본을 확인할 때는 다음 동작을 따로 점검한다.
 
-## 7. 일하는 법
+- 런처로 저작본을 열고 Story Tools에서 같은 파일의 다른 모션을 호출한다. 기존 창이 활성화되고 지정한 모션과 미리보기 조건이 적용되는지 확인한다.
+- 파일 선택 창과 외부 파일 끌어놓기, 한글 조합 중 입력, 보조 창의 포커스를 확인한다.
+- 복사한 프로젝트에서 저장 후 게임 파일 반영 상태를 확인한다. 외부에서 대상 파일을 바꾼 뒤 다시 저장하면 저작본 저장과 덮어쓰기 거부가 구분돼야 한다.
 
-`CLAUDE.md`가 정본이다. 요지 — 한 번에 하나, 전체 테스트가 통과한 채로 커밋(한국어, "무엇을 왜"). 단계는 소유자가 시작하라고 할 때 시작하고, 끝나면 계획서에 결정과 상태를 적는다. PR은 요청받았을 때만.
+## 7. 변경을 남길 때
+
+작업 브랜치는 `dev`다. 기능과 회귀 테스트, 관련 안내를 함께 갱신한다. [릴리스 절차](MAINTENANCE.md#48-릴리스)는 별도로 진행한다.

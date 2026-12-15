@@ -1,37 +1,67 @@
-# 유지보수 — ked-motion-tool-characterRig
+# CharacterRig 유지보수
 
-코드를 고치는 사람을 위한 문서. 빌드·테스트·CI, 코드 지도, 지켜야 할 불변식, 자주 하는 작업의
-절차, 테스트 작성 요령, 함정 목록. 사용법은 [`USER-GUIDE.md`](USER-GUIDE.md), 전체 그림은
-[`HANDOFF.md`](HANDOFF.md). 끝난 일의 계획서(결정의 까닭)는 [`history/`](history/README.md).
+[프로젝트 구조와 이벤트 순서](ARCHITECTURE.md) · [인수인계](HANDOFF.md) · [성능 측정](PERFORMANCE.md) · [사용법](USER-GUIDE.md)
 
 ## 1. 빌드 · 테스트 · CI
 
-```
+저장소 루트에서 실행한다. `global.json`은 .NET SDK 10.0.100과 `latestFeature`를 지정한다. 의존성 버전은 `Directory.Packages.props`, 경고를 오류로 처리하는 설정은 `Directory.Build.props`에 있다. 런타임에서 가져온 Core는 .NET Standard 2.1과 C# 9를 사용한다.
+
+```sh
 dotnet restore KedMotionTool.sln
-dotnet build   KedMotionTool.sln --configuration Release      # TreatWarningsAsErrors — 경고 하나가 빌드를 깬다
-dotnet test    KedMotionTool.sln --configuration Release --logger "console;verbosity=normal"
-dotnet run     --project src/Mt.App/Mt.App.csproj
+dotnet build KedMotionTool.sln -c Release --no-restore
+dotnet test KedMotionTool.sln -c Release --no-build
 ```
 
-- SDK는 `global.json`(10.0.100, latestFeature). 패키지 판은 `Directory.Packages.props` 한 곳(Avalonia 12.1.1).
-- `Directory.Build.props`: ImplicitUsings·Nullable·TreatWarningsAsErrors·LangVersion latest. 반입 코어만 자기 csproj에서 LangVersion 9 · netstandard2.1 · ImplicitUsings/Nullable 끔으로 되돌린다(유니티 호환).
-- CI: `.github/workflows/test.yml` — `main`·`dev` 푸시와 PR, ubuntu-latest, restore → build → test. 테스트 프로젝트 셋(Core 426 · Authoring 320 · App 134건, 2026-11-12). Windows 패키지 스모크는 아직 없다.
-- 릴리스: `.github/workflows/release.yml` — `v*` 태그를 밀면 windows-latest가 `Mt.App`을 exe 하나(win-x64, self-contained)로 지어 GitHub 릴리스에 붙인다(§4.8).
-- 로컬에 SDK를 못 깔면 CI가 유일한 검증이다. `dotnet test`의 요약 줄이 **셋**(세 프로젝트) 나오는지 세고 "전부 통과"라고 말한다 — 빌드에 실패한 프로젝트는 조용히 건너뛴다.
+[일반 CI](../.github/workflows/test.yml)는 `dev`와 `main`의 푸시 및 PR에서 Ubuntu로 검증한다. [릴리스 작업](../.github/workflows/release.yml)은 `v*` 태그에서 Linux 테스트 후 Windows용 실행 파일을 게시하고 ZIP과 `release.json`을 만든다. Windows에서 앱을 직접 실행하는 검증은 [수동 점검](HANDOFF.md#6-검증-범위)으로 남는다.
+
+### 검증 기준
+
+2026-12-16 · [M07 코드 0ca1e5a](https://github.com/123456789qwaszx/ked-motion-tool-characterRig/commit/0ca1e5a6e7fa31ef95bbb9c534a77921eb3ced09) · Linux x64 · .NET SDK 10.0.405 · Release. M08에서 문서만 변경했다. 테스트 수는 이 커밋의 기록이다. 새로 검증할 때는 세 프로젝트의 결과와 종료 코드를 함께 확인한다.
+
+| 프로젝트 | 통과 | 실패 | 건너뜀 |
+|---|---:|---:|---:|
+| Ked.Presentation.Core.Tests | 613 | 0 | 0 |
+| Mt.Authoring.Tests | 385 | 0 | 0 |
+| Mt.App.Tests | 247 | 1 | 0 |
+| 합계 | 1,245 | 1 | 0 |
+
+이 환경에서는 복원된 패키지로 아래 명령을 사용했다. 빌드 경고와 오류는 0건이다. 유일한 실패는 [RecoveryTests.ForwardToExistingWindow](../tests/Mt.App.Tests/RecoveryTests.cs)다. 같은 환경에서 Unix 소켓 바인딩이 `EPERM`으로 거부됐다. [DocumentRelay](../src/Mt.App/Services/DocumentRelay.cs)의 기존 창 전달은 소켓을 허용하는 환경에서 다시 확인한다. 전체 결과에는 이 테스트를 포함한다.
+
+```sh
+dotnet build KedMotionTool.sln -c Release --no-restore -m:1 -p:UseSharedCompilation=false
+dotnet test KedMotionTool.sln -c Release --no-build -m:1
+```
+
+### 변경한 기능만 먼저 확인하기
+
+아래와 §2의 명령은 Release 빌드 직후에 사용한다. 소스를 수정하면 다시 빌드한다. 필터에 맞는 테스트가 실제로 실행됐는지 확인한다.
+
+```sh
+# 묶음 편집 실패, 제스처 취소, 이력 복원, 키 검색과 재선택
+dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~HistoryStabilityTests|FullyQualifiedName~KeyLookupTests'
+
+# 게임 파일 반영, 파일 교체, 무대 등가와 릴리스 정보
+dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter 'FullyQualifiedName~GameDeliveryTests|FullyQualifiedName~AtomicFileTests|FullyQualifiedName~StageParityTests|FullyQualifiedName~ReleaseManifestTests'
+```
 
 ## 2. 코드 지도 — 어디를 열면 되나
+
+경로는 `src/` 기준이다. 도메인 파일은 `Mt.Authoring/`, 창의 partial은 `Mt.App/MainWindow.*.cs`, 뷰는 `Mt.App/Views/`에서 찾는다.
 
 | 하고 싶은 것 | 자리 |
 |---|---|
 | 모션·채널·키 모델, 씬 모델 | `Mt.Graph/Model/MotionAsset.cs`(모션 · 채널 · 키) · `Mt.Authoring/Model/MotionDocument.cs`(문서) · `SceneAsset.cs` · `StageNodes.cs`(무대 뼈대 이름 규약·패럴랙스 상수) |
-| 편집 명령 전부(undo 포함) | `Mt.Authoring/Editing/MotionEditor.cs`(+ `.Clips.cs` · `.Emojis.cs`) — `Mutate`·`Batch`·`RecordExternal`·`Undo/Redo`·끄는 조작(`BeginGesture`·`GestureChanged`·`EndGesture`) |
+| 편집 명령 | `Editing/MotionEditor.cs`와 `MotionEditor.Clips.cs` · `MotionEditor.Emojis.cs` · `MotionEditor.Schema.cs` |
+| 이력·제스처·키 없는 포즈 | [MotionEditor.History.cs](../src/Mt.Authoring/Editing/MotionEditor.History.cs) · [ViewportView.Pending.cs](../src/Mt.App/Views/ViewportView.Pending.cs) |
+| 키 시각 조회·재선택 | [MotionEditor.KeyTimes.cs](../src/Mt.Authoring/Editing/MotionEditor.KeyTimes.cs)의 `TimesFor` · `Mt.Graph/Graph/KeyTimes.cs` · `KeyOps.IndexAt` · `KeySelection.SetByTime` |
+| 복제·좌우 반전·길이 변경 | `Editing/MotionEditor.Transforms.cs` · `Mt.Graph/Graph/MotionTransforms.cs` · `MainWindow.MotionTools.cs` |
 | 저작 원본 읽고 쓰기 | `Serialization/MotionDocumentJson.cs` (`motion-authoring/3`만 읽는다) |
 | `motions.json` 읽고 쓰기 | `Serialization/MotionsJson.cs` (`motions/2` 정규 직렬화·관용 읽기) |
 | 규칙·경고·돕는 손 | `Validation/MotionValidator.cs`(코어 `MotionRules`) · `ClipValidator.cs` · `EmojiValidator.cs` · `MotionFixes.cs` · `MotionExport.cs` · `EmojiExport.cs` |
 | 문서가 스키마를 지키는가 · 덤프가 달라졌을 때 | `Schema/SchemaContract.cs`(막는 문제) · `SchemaDiff.cs`(알림 + 이름 바꾸기 따라가기) |
 | 연출 클립 | `Model/ClipAsset.cs` · `Editing/MotionEditor.Clips.cs` · `Preview/ClipPreview.cs` · `ClipBake.cs` · `Mt.App/Views/ClipTimelineView.cs` · `MainWindow.Clips.cs` |
-| 이모지 | `Model/EmojiAsset.cs` · `EmojiLife.cs` · `EmojiMoves.cs` · `Editing/MotionEditor.Emojis.cs` · `Rig/EmojiRigFrame.cs` · `EmojiLocatorFile.cs` · `Preview/EmojiPreview.cs` · `Mt.App/Views/ViewportView.Emoji.cs` · `EmojiLifeStripView.cs` · `MainWindow.Emojis.cs` · `.Life.cs` · `.NewEmoji.cs` |
-| 트윈머신 | `Graph/TweenMath.cs` · `MotionEditor.TweenKeys` · `MainWindow.Tween.cs` |
+| 이모지 | `Model/EmojiAsset.cs` · `EmojiLife.cs` · `EmojiMoves.cs` · `Editing/MotionEditor.Emojis.cs` · `Rig/EmojiRigFrame.cs` · `EmojiLocatorFile.cs` · `Preview/EmojiPreview.cs` · `Mt.App/Views/ViewportView.Emoji.cs` · `EmojiLifeStripView.cs` · `MainWindow.Emojis.cs` · `MainWindow.Life.cs` · `MainWindow.NewEmoji.cs` |
+| 트윈머신 | `Mt.Graph/Graph/TweenMath.cs` · `MotionEditor.TweenKeys` · `MainWindow.Tween.cs` |
 | 명령줄 | `Mt.Cli/MtCli.cs`(읽기 · 검증 · 내보내기 · 포즈 · 굽기) · `MtCli.Create.cs` · `MtCli.Build.cs`(만들기 — `MotionEditor`를 지난다). 부르는 것은 저장소 루트의 `mt` · `mt.cmd` |
 | 리그 덤프·내장본·컨트롤러 표·깊이·focus·기준 해상도 | `Rig/RigSchemaFile.cs` · `BuiltinTuning.cs` · `ControllersFile.cs`(`controllers/1`) · `DepthTuningFile.cs`(MaxLevel 40) · `FocusTuningFile.cs` · `BaseResolutionFile.cs` |
 | 씬 조립(무대 뼈대 → 오브젝트 → 깊이 → place → 오프셋 → 샷) | `Preview/ScenePreview.cs` · `StageShotResponse.cs` |
@@ -41,7 +71,11 @@ dotnet run     --project src/Mt.App/Mt.App.csproj
 | 그래프 수학(순수) | `Mt.Graph/Graph/` — `GraphCamera`(좌표) · `GraphHitTest` · `TangentMath` · `HandleMath` · `KeyOps` · `KeySelection` · `KeyClipboard` · `TimeSnap`(DefaultStep 1/30) · `TimeText` · `TimeSliderOps` · `CurveSampler` · `RelativeInput`(`+=3`) |
 | 프리셋 모션 9종 | `Presets/MotionPresets.cs` |
 | 설정 파일 | `Settings/ToolSettings.cs` |
-| 셸 | `Mt.App/MainWindow.*.cs` — 맡은 일별 partial: `axaml.cs`(필드 · 화면 짜기 · 모션 목록과 인스펙터 · 명령) · `Mode`(작업 모드) · `Tools`(뷰포트 위 도구 띠) · `Shortcuts`(전역 단축키) · `Settings`(설정 · 창 배치 · 설정 창 · F1) · `Files` · `Document`(창 제목 · 저장하지 않은 것을 묻기 · 자동 저장본 되살리기) · `Scene`(하이어아키 · 씬 탭) · `ChannelBox` · `Outliner`(그래프 왼쪽 채널 목록) · `Problems`(문제 칸) |
+| 창 구성과 작업 전환 | `MainWindow.axaml.cs` · `Mode` · `Library` · `Tools` · `Shortcuts` · `ViewportHeader` |
+| 설정과 작업 공간 | `Settings` · `Layouts` · `Workspace`. `WireLayoutControls`는 창 생성 시 한 번만 호출한다. 상태 복원 중 이벤트를 다시 연결하지 않는다. |
+| 선택과 시각 | `Selection`은 공유 모델과 블록 연결, `TimeSync`는 커서 이동, `TimeAxes`는 눈금과 확대율을 맡는다. |
+| 씬과 검사기 | `Scene` · `ChannelBox` · `Outliner` · `Problems` |
+| 모션 비교 | `MainWindow.MotionTools.cs` · `Views/MotionComparison.cs`. 두 뷰가 하나의 비교용 시계를 쓴다. |
 | 뷰포트 바인딩·보기 이동·입력 | `Mt.App/Views/ViewportView.cs`, 이모지 조작은 `ViewportView.Emoji.cs` |
 | 재생 시계·편집 시각 | `ViewportView.Playback.cs` · `Mt.Authoring/Model/ClipAsset.cs`의 `ClipTiming` |
 | 모션·클립 포즈 | `ViewportView.Pose.cs` · 미확정 축의 이력은 `ViewportView.Pending.cs` |
@@ -51,8 +85,11 @@ dotnet run     --project src/Mt.App/Mt.App.csproj
 | 그래프 포인터 입력·확정 | `GraphEditorView.Pointer.cs`에서 버튼과 도구에 따라 동작을 고른다. 포인터 캡처와 해제는 `PointerDrag.cs`가 맡는다. |
 | 그래프에서 키·핸들·곡선 찾기 | `GraphEditorView.HitTest.cs`에서 보이는 곡선과 잠금 상태를 검사한다. |
 | 그래프 드래그 미리보기 | `GraphEditorView.Preview.cs`에서 복사한 키에 이동·스케일·탄젠트 편집을 적용한다. |
-| 도프 시트 · 타임 슬라이더 · 레인지 | `Mt.Authoring/Graph/DopeSheetRows.cs` · `Views/DopeSheetView.cs` · `TimeSliderView.cs` · `RangeSliderView.cs` |
-| 문서 경로·자산 동기화·저장·내보내기·자동 저장 | `Mt.App/Services/DocumentSession.cs` |
+| 도프 시트 · 타임 슬라이더 · 레인지 | `Mt.Authoring/Graph/DopeSheetRows.cs` · `Views/DopeSheetView.cs` · `DopeSheetView.Rows.cs` · `TimeSliderView.cs` · `RangeSliderView.cs` |
+| 문서 교체·자산 동기화·내보내기 | `Mt.App/Services/DocumentSession.cs` · `MainWindow.Files.cs` · `MainWindow.Document.cs` |
+| 원본 변경 감지·저장·자동 복구 | `Services/DocumentSession.Storage.cs` · `Delivery/AtomicFile.cs` |
+| 게임 파일 연결과 반영 | `MainWindow.GameTargets.cs` · `MainWindow.Project.cs` · `Delivery/ProjectFolder.cs` · `Delivery/GameDelivery.cs` |
+| 런처와 Story Tools의 열기 요청 | `Mt.App/Program.cs` · `App.axaml.cs` · `Services/DocumentRelay.cs` · `MainWindow.Relay.cs` · `Services/MotionCue.cs` |
 | 내장 데이터 | `Mt.Authoring/Defaults/` — `ExportedTuning/`(덤프 사본, 원본 커밋은 `BuiltinTuning.Source`) · `controllers.json` · `stage-skeleton.json` |
 | 유니티 프리팹에서 뼈대 다시 뽑기 | `tools/prefab-to-stage-rig.py` · `prefab-tree.py` |
 
@@ -65,7 +102,7 @@ dotnet run     --project src/Mt.App/Mt.App.csproj
 - `GraphEditorViewTests.Pointer.cs`는 키 삽입, 핸들, 라소, 리전과 이력 복원을 검사한다. `InteractionStabilityTests`는 편집 중 문서·도구·잠금 상태 변경도 다룬다.
 
 ```sh
-dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~GraphEditorViewTests|FullyQualifiedName~InteractionStabilityTests'
+dotnet test tests/Mt.App.Tests -c Release --no-build --filter 'FullyQualifiedName~GraphEditorViewTests|FullyQualifiedName~InteractionStabilityTests'
 ```
 
 ### 뷰포트의 시각과 포즈를 고칠 때
@@ -78,8 +115,8 @@ dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~GraphEdit
 아래 명령은 900×600에서 모션과 포즈 유지, 반복 클립과 뮤트, 이모지 타임라인과 수명 구간을 PNG 9장으로 남긴다. 같은 환경에서 변경 전후 결과를 비교한다. 경로를 생략하면 상태 검사만 실행한다.
 
 ```sh
-MT_RENDER_DIR="$PWD/viewport-shots" dotnet test tests/Mt.App.Tests -c Release --filter FullyQualifiedName~ViewportEvaluationTests
-dotnet test tests/Mt.Authoring.Tests -c Release --filter FullyQualifiedName~ClipPreviewTests
+MT_RENDER_DIR="$PWD/viewport-shots" dotnet test tests/Mt.App.Tests -c Release --no-build --filter FullyQualifiedName~ViewportEvaluationTests
+dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter FullyQualifiedName~ClipPreviewTests
 ```
 
 ### 창에서 선택과 시각을 연결할 때
@@ -97,15 +134,15 @@ dotnet test tests/Mt.Authoring.Tests -c Release --filter FullyQualifiedName~Clip
 `EditingUxTests.Synchronization.cs`와 `ViewportEvaluationTests.cs`에서 커서 위치, 알림 횟수, 선택 유지와 보기 전환을 확인한다.
 
 ```sh
-dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~EditingUxTests|FullyQualifiedName~ViewportEvaluationTests'
+dotnet test tests/Mt.App.Tests -c Release --no-build --filter 'FullyQualifiedName~EditingUxTests|FullyQualifiedName~ViewportEvaluationTests'
 ```
 
 ## 3. 깨면 안 되는 불변식
 
-1. **편집은 `MotionEditor`만 지난다.** 뷰·세션은 모델을 직접 바꾸지 않는다. 새 편집 기능은 `MotionEditor`에 메서드를 더하고(`Mutate` 또는 `Batch`), 뷰는 그것을 부른다. 드래그 중간값은 렌더만(`_overrides`), 놓는 순간이 편집 하나.
-2. **조작 하나 = 되돌리기 한 칸.** 여러 명령이 한 조작이면 `Batch`로 감싼다. 문서 밖 상태(키 없는 포즈 등)의 변화는 `RecordExternal(undo, redo)`로 같은 줄에 올린다. 무변경 조작은 기록하지 않는다(`Commit`이 JSON 전후를 비교). 던지는 명령은 흔적이 없다. 끄는 동안 문서를 바꿔 보이는 조작(트윈머신의 슬라이더)은 `BeginGesture` … `EndGesture`로 묶는다 — 놓을 때 한 칸. 자세한 정책과 테스트는 `history/PLAN-undo.md`.
+1. **저작본 변경은 `MotionEditor`를 거친다.** 그래프와 뷰포트의 드래그는 임시 결과를 표시하고 놓을 때 편집을 확정한다. 트윈 슬라이더처럼 문서에 중간값을 적용하는 조작은 제스처로 묶는다.
+2. **조작 하나를 이력 한 칸으로 묶는다.** 여러 명령은 `Batch`, 키 없는 포즈는 `RecordExternal`, 트윈 조작은 `BeginGesture`와 `EndGesture`를 사용한다. 취소할 때는 `CancelGesture`로 복원한다. [이력과 저장 상태](ARCHITECTURE.md#3-실행-취소와-문서-교체)를 참고한다.
 3. **Core 사본(`src/Ked.Presentation.Core`)은 고치지 않는다.** 소비자 쪽에서 적응한다. 필요한 것은 런타임(`ked-presentation-runtime`)에서 먼저 정한다. 동기화 절차는 `src/Ked.Presentation.Core/vendoring.md`.
-4. **산출물 등가.** `MotionsJson` 쓰기는 정규 직렬화(§7)이고 유니티 `MotionClipExporter`와 바이트까지 같아야 한다. `MotionsJsonTests.nod_bow를_편집기로_지어_내보내면_Unity_산출물과_바이트까지_같다`가 심판이다.
+4. **산출물 등가.** `MotionsJson` 쓰기는 정규 직렬화(§5)이고 유니티 `MotionClipExporter`와 바이트까지 같아야 한다. `MotionsJsonTests.nod_bow를_편집기로_지어_내보내면_Unity_산출물과_바이트까지_같다`가 심판이다.
 5. **보이는 것 = 재생하는 것.** 뷰포트 포즈는 코어 `MotionMath.Compose`·`StageState` 폴드 함수로만 만든다. 화면용 근사 수식을 두지 않는다.
 6. **툴은 Yarn·커맨드를 모른다.** `Mt.Authoring`에 그 타입을 들이지 않는다.
 7. **스키마 계약.** 문서(모션 · 클립 · 이모지)는 덤프에 있는 리그와 노드만 쓴다 — 어긋나면 막는 문제다. 그 검사는 `SchemaContract` 한 곳에만 둔다.
@@ -116,7 +153,7 @@ dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~EditingUx
 
 ### 4.1 코어 재반입 (런타임의 코어가 바뀌었을 때)
 
-정본은 `ked-presentation-runtime`의 `Assets/Ked.Presentation/Core`다. 지금 사본은 런타임 `dev`의 `7847bf63`(2026-12-03)과 통째로 같다 — 어느 커밋에서 어떻게 떴는지는 `vendoring.md`의 표가 적는다.
+정본은 `ked-presentation-runtime`의 `Assets/Ked.Presentation/Core`다. 반입한 커밋은 [vendoring.md](../src/Ked.Presentation.Core/vendoring.md)와 [release.json](../release.json)의 `pins`에서 확인한다.
 
 1. `vendoring.md`의 절차대로 `diff -r`로 갈래를 가르고 저쪽 본으로 교체(`Tests/`·`*.meta`·`*.asmdef` 제외). 일부만 가져올 때는 가져온 파일과 원본 커밋을 표에 적는다.
 2. 순수 테스트만 `tests/Ked.Presentation.Core.Tests/EditMode/`로 복사(유니티·DOTween·Newtonsoft 참조는 제외).
@@ -143,7 +180,7 @@ dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~EditingUx
 
 ### 4.6 기능을 지울 때
 
-소유자 방침은 "흔적 없이": 모델 필드 · 편집기 명령 · 직렬화 키 · 화면 · 테스트 · 문서를 한 커밋에서 다 뺀다. 지운 뒤 `grep`으로 식별자와 문서 언급을 한 번 더 훑는다. **마이그레이션은 두지 않는다** — 옛 형식 · 지운 기능을 옮겨 읽는 코드를 남기지 않는다(소유자, 2026-11-12).
+먼저 Story Tools가 복사하는 그래프 공개 API, 명시적 인터페이스 구현, JSON 직렬화 속성, 화면 바인딩을 확인한다. 내부 참조 수만으로 삭제를 결정하지 않는다. 삭제가 확정된 기능은 모델 필드 · 편집기 명령 · 직렬화 키 · 화면 · 테스트 · 문서를 한 커밋에서 정리한다. 지운 뒤 `grep`으로 식별자와 문서 언급을 한 번 더 훑는다. **마이그레이션은 두지 않는다** — 옛 형식 · 지운 기능을 옮겨 읽는 코드를 남기지 않는다(소유자, 2026-11-12).
 
 ### 4.7 무대 등가 견본 바꾸기
 
@@ -166,13 +203,20 @@ dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~EditingUx
 
 ## 5. 테스트 작성 요령
 
-- **Authoring**: xunit. 편집기 테스트는 `TestDocuments.Nod()` 같은 견본으로 시작한다 — 견본은 편집기로 지어서 `CanUndo`가 이미 참이다(처음 기록이 비어 있다고 가정하지 말 것). 새 문서는 기본 씬에 `s1`이 이미 있다.
-- **화면의 기능에는 테스트 손잡이를 붙인다** — `internal … FromForm()`(화면과 같은 명령 경로를 지난다)과 상태를 읽는 `internal` 속성. 이모지 셸 테스트는 `EmojiExampleWindow.Run`으로 예시 문서를 연 창에서 시작한다.
-- **화면을 그림으로 뽑아 눈으로 본다** — `MT_RENDER_DIR=<폴더> dotnet test tests/Mt.App.Tests -c Release --filter EmojiShots`(헤드리스가 Skia로 실제 렌더). 전체 테스트를 `MT_RENDER_DIR`과 같이 돌리지 않는다.
-- **예시 문서**는 빌더(`tests/Mt.Authoring.Tests/EmojiExamples.cs`)가 쓴다 — 고친 뒤 `MT_WRITE_EXAMPLES=1 dotnet test tests/Mt.Authoring.Tests -c Release --filter EmojiExampleTests`.
+- **저작 모듈 테스트**에서 빈 이력으로 시작하려면 `new MotionEditor(new MotionDocument())`를 사용한다. 내보내기 견본은 [Fixtures.NodBowDocument()](../tests/Mt.Authoring.Tests/Fixtures.cs)에서 만든다. 화면 테스트의 [TestDocuments.Nod()](../tests/Mt.App.Tests/TestDocuments.cs)는 이미 편집 이력이 있는 편집기를 돌려준다.
+- **화면 동작 검증**은 실제 입력이나 기존 명령 경로를 우선한다. 내부 테스트 메서드가 필요하면 실제 버튼과 같은 함수를 호출하고 테스트가 사용하는 상태만 노출한다. 이모지 예시는 `EmojiExampleWindow.Run`으로 연다.
+- **화면을 그림으로 뽑아 눈으로 본다** — `MT_RENDER_DIR="$PWD/emoji-shots" dotnet test tests/Mt.App.Tests -c Release --no-build --filter EmojiShots`(헤드리스가 Skia로 실제 렌더). 전체 테스트를 `MT_RENDER_DIR`과 같이 돌리지 않는다.
+- **이모지 예시 갱신**은 저장소의 견본을 다시 쓴다. `EmojiExamples.cs`에서 예시를 수정하고 빌드한 경우에만 다음 명령을 실행한다.
+
+  ```sh
+  MT_WRITE_EXAMPLES=1 dotnet test tests/Mt.Authoring.Tests -c Release --no-build --filter EmojiExampleTests
+  git diff -- examples/emoji
+  ```
+
 - **App(Avalonia.Headless)**: `HeadlessUi.Run(() => …)`, 입력은 `window.MouseDown/Move/Up`·`KeyPressQwerty`·`KeyTextInput`, 좌표는 `view.TranslatePoint(local, window)`. 포즈·기즈모는 `view.GizmoCenter()`·`ObjectQuad()`·`CurrentPose()` 손잡이로 읽는다.
-- 헤드리스의 한계: PNG를 디코딩·인코딩하지 못한다(초상은 자리표시 사각형으로 검증) · 접힌 Expander·안 고른 탭 안의 컨트롤은 포커스를 못 받는다(늘 보이는 `RangeStartBox` 같은 칸을 쓴다) · 두 번째 창은 `ShowDialog`면 세션이 멈춘다(설정·단축키 창은 열지 않는다, 08df523 — 새 이모지 · 트윈머신 창은 `Show`라 테스트한다) · 모드를 바꾼 뒤에는 `Dispatcher.UIThread.RunJobs()`로 자리를 잡게 한다 · 되돌리기는 문서 객체를 바꾸니 `Undo()` 뒤에는 자산을 다시 찾는다 · 재생 시계는 실제 시간이라 `Assert.InRange`로 느슨하게.
-- 되돌리기 테스트는 `editor.Revision`·`CanUndo`·`HasPending`로 칸 수를 센다. "조작 하나 = 한 칸"을 깨는 변경은 `MainWindowTests.복합_조작은_되돌리기_한_칸이다`가 잡는다.
+- [HeadlessUi.cs](../tests/Mt.App.Tests/HeadlessUi.cs)는 기본 실행에서 상태와 배치를 검사한다. `MT_RENDER_DIR`을 지정하면 Skia를 사용해 PNG를 만든다. 설정과 F1 창은 `Show()`로 열리며 테스트가 연 창은 종료 시 닫는다.
+- 접힌 영역과 선택하지 않은 탭은 포커스를 받을 수 없다. 모드 변경 뒤 `Dispatcher.UIThread.RunJobs()`로 배치를 마친다. 처음부터 재생하는 단축키는 `PlayStateChanged`에서 시작 시각을 기록한다. 키 입력이 반환될 때는 이미 재생이 진행됐을 수 있다.
+- 실행 취소 테스트는 문서와 포즈를 함께 비교한다. `Revision`만으로 이력 칸 수를 추정하면 포즈만 바뀐 칸을 놓친다. 한 번의 Undo와 Redo로 키, `HasPending`, 저장 표시가 각각 복원되는지 확인한다.
 - 무대 등가(`StageParityTests`)는 포즈 표를 `1e-3` 안에서 비교한다. 시작값은 표의 `start`(0이 아닌 값 — relative와 absolute가 갈리게)이고, 길이를 지난 표본이 리듀서의 끝 상태다.
 - 산출물 테스트는 바이트 비교다. 직렬화 순서·소수 표기(`R`, 정수는 소수점 없이)·`-0 → 0`·LF·끝 개행 하나를 지킨다.
 
@@ -185,7 +229,7 @@ dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~EditingUx
 | 그래프 마우스 동작 | 빈 곳에서 RMB 드래그 또는 Alt+LMB·MMB로 팬한다. MMB 드래그는 선택한 핸들이나 키를 옮기고, MMB 클릭은 선택한 곡선에 키를 끼운다. 이동 도구의 LMB 클릭은 키를 추가하지 않는다. |
 | 시간 스냅 기본 1/30(1프레임, 30fps) | 테스트는 기대값을 1/60으로 쓰는 곳이 있어 `Show()`에서 `SnapStep = 1.0 / 60`을 둔다 |
 | 재생 기준 자동 변경 | 채널이 없는 모션의 **첫 키**를 자리·깊이 컨트롤러에 놓을 때만 절대값으로 바뀐다(`EnsurePreviewModeForGroup`) |
-| 자산 동기화 | `DocumentSession`은 편집기 Changed에서 리그·초상 지문(`rig=…\nbase=…\nportrait id=…`)이 바뀐 때만 다시 읽는다. 키 편집은 다시 읽지 않는다 |
+| 자산 동기화 | `DocumentSession`은 `Keys`와 `Metadata` 알림에서 지문 검사를 건너뛴다. 리그·기준 해상도·초상·이모지 이미지 참조가 달라지면 자산을 갱신한다. |
 | 글 칸 확정 | `OnCommit`: Enter는 확정 + 포커스를 뷰포트로, LostFocus는 글이 바뀐 때만 확정. 같은 값 재확정은 기록이 아니다 |
 | 깊이 슬라이더 | 0‥40, close = 20, 그 너머는 `depth.json` 앵커의 끝 기울기로 잇는다(런타임 규칙 — 코어 `AnchorCurve`). 놓으면 DepthScale X·Y + DepthOffset의 Y를 한 번에 굽는다(둘 다 level 커브의 값) |
 | 옛 파일 | 읽지 않는다. 저작본은 `motion-authoring/3`이 아니면 거부한다(/2는 이모지의 프레임이 24fps — 툴 밖의 한 번 쓰는 `tools/authoring-24to30.py`로 옮긴다, 11-18). `motions.json`도 `motions/2`가 아니면 읽지 않는다. 지운 기능(카메라 모션 · 상태 블록)이 든 문서는 열리되 검증이 문제로 알린다 |
@@ -199,10 +243,12 @@ dotnet test tests/Mt.App.Tests -c Release --filter 'FullyQualifiedName~EditingUx
 |---|---|
 | `README.md` | 무엇인가 · 처음 열기 · `mt` · 문서의 지도 · 빌드 |
 | `docs/HANDOFF.md` · `MAINTENANCE.md` | 인수인계 · 이 문서 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 프로젝트 참조, 키 변경 알림 순서, 이력과 시각, 파일 반영 |
+| [PERFORMANCE.md](PERFORMANCE.md) · [UX-REVIEW.md](UX-REVIEW.md) | 성능 측정과 편집 화면 조사 |
 | `docs/guide/README.md` + `img/` | 그림 설명서. 그림은 `GuideShots` · `EmojiShots`가 뽑은 화면에 `tools/guide-figures.py`가 번호를 얹은 것 — **화면의 배치가 바뀌면 다시 뽑고 그 스크립트의 자리(px)를 고친다** |
 | `docs/USER-GUIDE.md` · `AUTHORING-FILES.md` | 설명서 두 권 — 화면으로 만들기 · 파일로 만들기. **화면 · 형식 · 규칙 · `mt`의 출력을 바꾸면 같이 고친다**(`AUTHORING-FILES.md`의 예시는 `AuthoringExampleTests`가 지킨다) |
 | `docs/PLAN-characterRig.md` | 이 저장소의 방향(스키마 계약 · 컨트롤러 · 산출물) |
-| `docs/PLAN-cleanup.md` | 정리 → 설명서 → 불편 고치기 |
+| `docs/PLAN-cleanup.md` | M01–M08 변경 기록과 이전 조사 |
 | `docs/history/` | 끝난 일의 계획서 — 결정의 까닭. 지금의 명세가 아니다 |
 | `src/Ked.Presentation.Core/vendoring.md` | 코어 반입 절차와 출처 |
 | `examples/emoji/README.md` | 이모지 예시 |

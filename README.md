@@ -10,7 +10,7 @@
 | 연출 클립 — 모션 여럿을 한 캐릭터(또는 여러 캐릭터)에 겹쳐 보고, 구워서 모션 하나로 | (굽기 → `motions.json`) |
 
 - **구조는 유니티가 정한다.** 리그 · 노드 · 컨트롤러 표는 런타임의 덤프(`ExportedTuning/rig-schemas.json`)에서 온다. 툴은 그 위에서 움직임만 만든다.
-- **보이는 것 = 재생하는 것.** 미리보기는 런타임과 같은 계산(`Ked.Presentation.Core`)이다.
+- **미리보기**는 런타임과 같은 코어(`Ked.Presentation.Core`)로 포즈를 계산한다. 초상 크기 처리 차이는 [인수인계](docs/HANDOFF.md)에 정리했다.
 - 툴은 대본(Yarn) · 커맨드를 모른다. 카메라를 움직이는 일 · 컷 · 화면 전환은 형제 저장소의 일이다(`ked-motion-tool-extend` · `ked-motion-tool-screenTransition`).
 
 ## 처음 열기
@@ -24,7 +24,7 @@ dotnet run --project src/Mt.App/Mt.App.csproj
 1. 툴바 맨 앞에서 **모션 · 클립 · 이모지** 가운데 할 일을 고른다.
 2. 예시를 연다. **파일 → 열기…** → `examples/emoji/emoji-examples.motion-authoring.json`(이모지 견본 셋).
 3. 캐릭터 모션은 왼쪽 **프리셋 추가**로 시작해 보거나, 런타임의 `motions.json`을 **파일 → motions.json 가져오기…**로 읽는다.
-4. 고친 뒤 **저장**(저작 원본 `*.motion-authoring.json`) → **내보내기**(`motions.json` · `emojis.json`). 아래 문제 칸에 막는 문제가 없어야 나간다.
+4. **저장**으로 저작본(`*.motion-authoring.json`)을 남긴다. **게임 파일 자리…**를 설정했다면 저장 후 게임 파일 반영 상태를 확인한다. 별도 파일은 **내보내기**로 만든다. 검증 오류가 있으면 게임 파일 반영이 막힐 수 있다.
 
 [세 작업 화면과 Story Tools 연결 방법](docs/USER-GUIDE.md#2-화면)
 
@@ -64,9 +64,11 @@ dotnet run --project src/Mt.App/Mt.App.csproj
 | [`docs/AUTHORING-FILES.md`](docs/AUTHORING-FILES.md) | 파일을 직접 써서 만드는 법(AI · 스크립트) — 형식 · 규칙 · `mt`. 예시는 [`examples/authoring/`](examples/authoring) |
 | [`library/README.md`](library/README.md) | **실제로 쓸 세트** — 연출 카드의 몸짓 17(G01~G16 + G12의 좌우 반대) · 감정 아이콘 22(I01~I22)를 저작본 하나에. 그림(`library/art`)은 git 밖 |
 | [`docs/HANDOFF.md`](docs/HANDOFF.md) | 일을 이어받는 사람이 먼저 읽는 것 — 무엇인가 · 구조 · 지켜야 하는 것 · 연관 저장소 |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 프로젝트 의존 관계 · 키 편집과 화면 갱신 · 실행 취소 · 시간과 포즈 · 저장 |
+| [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) | 12,000키 성능 측정과 화면 갱신 횟수 |
 | [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md) | 코드를 고치는 사람 — 코드 지도 · 불변식 · 자주 하는 작업 · 테스트 요령 · 함정 |
 | [`docs/PLAN-characterRig.md`](docs/PLAN-characterRig.md) | 이 저장소의 방향 |
-| [`docs/PLAN-cleanup.md`](docs/PLAN-cleanup.md) | 지금 하는 일(정리 → 설명서 → 불편 고치기) |
+| [`docs/PLAN-cleanup.md`](docs/PLAN-cleanup.md) | M01–M08 변경 내역과 이전 조사 기록 |
 | [`docs/history/`](docs/history/README.md) | 끝난 일의 계획서 — 결정의 까닭 |
 | [`examples/emoji/README.md`](examples/emoji/README.md) | 이모지 예시 |
 
