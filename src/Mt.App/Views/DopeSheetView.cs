@@ -21,9 +21,10 @@ namespace Mt.App.Views;
 ///
 /// 드래그 중간값은 렌더만이고 놓는 순간이 편집 하나다. 산수는 <see cref="KeyOps"/>·<see cref="DopeSheetRows"/>다.
 /// </summary>
-public sealed class DopeSheetView : Control
+public sealed partial class DopeSheetView : Control
 {
     internal IReadOnlySet<CurveRef> ActiveCurves { get; set; } = new HashSet<CurveRef>();
+    internal IReadOnlySet<CurveRef> ReferenceOnly { get; set; } = new HashSet<CurveRef>();
     public const double LabelWidth = 220;
     internal double LaneStart { get; private set; } = LabelWidth;
 
@@ -116,6 +117,8 @@ public sealed class DopeSheetView : Control
 
     private readonly PointerDrag _interaction;
 
+    public bool IsInteracting => _interaction.Active;
+
     public bool CancelInteraction() => _interaction.Cancel();
 
     private void ResetDrag()
@@ -161,6 +164,7 @@ public sealed class DopeSheetView : Control
             _selection.Changed -= OnSelectionChanged;
             _selection = value;
             _selection.Changed += OnSelectionChanged;
+            UpdateRowSelection();
             InvalidateVisual();
         }
     }
@@ -253,6 +257,7 @@ public sealed class DopeSheetView : Control
     private void OnSelectionChanged(object? sender, EventArgs e)
     {
         CancelInteraction();
+        UpdateRowSelection();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
@@ -276,6 +281,8 @@ public sealed class DopeSheetView : Control
         }
 
         _fitted = false;
+        _firstRow = 0;
+        _wheelRows = 0;
         RebuildRows();
         FitAll();
     }
@@ -296,6 +303,7 @@ public sealed class DopeSheetView : Control
         {
             _rows.AddRange(DopeSheetRows.Build(motion, node => _collapsed.Contains(node), _controllers));
         }
+        _firstRow = Math.Min(_firstRow, LastPage);
     }
 
     public bool IsCollapsed(string node) => _collapsed.Contains(node);
@@ -319,7 +327,7 @@ public sealed class DopeSheetView : Control
 
     public Rect LaneRect => new(LaneStart, RulerHeight + RangeHeight, Math.Max(1, Bounds.Width - LaneStart), Math.Max(1, Bounds.Height - RulerHeight - RangeHeight));
 
-    public Rect RowRect(int index) => new(0, RulerHeight + RangeHeight + index * RowHeight, Math.Max(1, Bounds.Width), RowHeight);
+    public Rect RowRect(int index) => new(0, RulerHeight + RangeHeight + (index - _firstRow) * RowHeight, Math.Max(1, Bounds.Width), RowHeight);
 
     public double XAtTime(double seconds) => LaneStart + (seconds - _timeOrigin) * _pixelsPerSecond;
 
@@ -336,7 +344,7 @@ public sealed class DopeSheetView : Control
     {
         double top = RulerHeight + RangeHeight;
         int index = (int)Math.Floor((y - top) / RowHeight);
-        return y >= top && index >= 0 && index < _rows.Count ? index : -1;
+        return y >= top && y < Bounds.Height && index + _firstRow < _rows.Count ? index + _firstRow : -1;
     }
 
     private double SnapTime(double seconds) => SnapEnabled ? TimeSnap.Snap(seconds, SnapStep) : seconds;
@@ -366,6 +374,8 @@ public sealed class DopeSheetView : Control
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
+        _firstRow = Math.Min(_firstRow, LastPage);
+        RevealSelection();
 
         if (!_fitted && e.NewSize.Width > 0)
         {
@@ -511,15 +521,10 @@ public sealed class DopeSheetView : Control
             return;
         }
 
-        for (int i = 0; i < _rows.Count; i++)
+        for (int i = _firstRow, end = VisibleEnd; i < end; i++)
         {
             DopeRow row = _rows[i];
             Rect rect = RowRect(i);
-
-            if (rect.Y > Bounds.Height)
-            {
-                break;
-            }
 
             if (i % 2 == 1)
             {
@@ -534,11 +539,10 @@ public sealed class DopeSheetView : Control
                     active ? EditorMarkers.Accent : row.Level == DopeRowLevel.Component ? DimLabelBrush : LabelBrush);
         }
 
+        DrawRowHeader(context);
         using (context.PushClip(LaneRect))
         {
-
-
-            for (int i = 0; i < _rows.Count; i++)
+            for (int i = _firstRow, end = VisibleEnd; i < end; i++)
             {
                 DopeRow row = _rows[i];
                 Rect rect = RowRect(i);
@@ -948,7 +952,7 @@ public sealed class DopeSheetView : Control
     {
         var hits = new List<KeyRef>();
 
-        for (int i = 0; i < _rows.Count; i++)
+        for (int i = _firstRow, end = VisibleEnd; i < end; i++)
         {
             Rect rect = RowRect(i);
 
@@ -974,6 +978,16 @@ public sealed class DopeSheetView : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        if (_interaction.Active || e.Delta.Y == 0) return;
+        if (e.GetPosition(this).X < LaneStart || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            _wheelRows -= e.Delta.Y * 3;
+            int rows = (int)_wheelRows;
+            _wheelRows -= rows;
+            ScrollRows(rows);
+            e.Handled = true;
+            return;
+        }
         double factor = e.Delta.Y > 0 ? 1.15 : 1 / 1.15;
         double anchorX = e.GetPosition(this).X;
         double anchorTime = TimeAtX(anchorX);
@@ -992,12 +1006,18 @@ public sealed class DopeSheetView : Control
 
         switch (e.Key)
         {
+            case Key.PageUp:
+            case Key.PageDown:
+                if (!_interaction.Active) ScrollRows(e.Key == Key.PageUp ? -PageRows : PageRows);
+                break;
             case Key.Delete:
             case Key.Back:
                 DeleteSelection();
                 break;
             case Key.A when ctrl:
-                _selection.Set(_flags.Editable(_rows.Where(r => r.Level == DopeRowLevel.Component).SelectMany(r => r.Blocks).SelectMany(b => b.Keys)));
+                _selection.Set(_flags.Editable(_rows
+                    .Where(r => r.Curve is { } c && !ReferenceOnly.Contains(c))
+                    .SelectMany(r => r.Blocks).SelectMany(b => b.Keys)));
                 break;
             case Key.A:
                 FitAll();
@@ -1021,7 +1041,7 @@ public sealed class DopeSheetView : Control
             case Key.OemComma:
                 if (Motion is { } motion)
                 {
-                    List<float> times = KeyTimes.All(motion);
+                    var times = _editor!.TimesFor(motion);
                     float? target = e.Key == Key.OemPeriod ? KeyTimes.Next(times, CurrentTime) : KeyTimes.Previous(times, CurrentTime);
 
                     if (target is not null)

@@ -457,12 +457,18 @@ public class GraphEditorViewTests
             Assert.Empty(view.SelectedCurves);
 
             // MMB 드래그 = 고른 핸들을 돌린다(편집 하나). 끊기지 않은 키라 in·out이 같이 간다. 핸들은 고른 채로 남는다.
+            TangentPreview? temporary = null;
+            view.TangentPreviewChanged += p => temporary = p;
             float outBefore = before.OutTangent;
             long revision = editor.Revision;
             Point grab = InWindow(window, view, new Point(end.X, end.Y));
             window.MouseDown(grab, MouseButton.Middle);
             window.MouseMove(new Point(grab.X, grab.Y - 20), RawInputModifiers.MiddleMouseButton);
+            Assert.NotNull(temporary);
+            Assert.NotEqual(outBefore, Y.Resolve(temporary.Motion)!.Keys[1].OutTangent);
+            Assert.Equal(outBefore, before.OutTangent);
             window.MouseUp(new Point(grab.X, grab.Y - 20), MouseButton.Middle);
+            Assert.Null(temporary);
 
             KeyAsset after = Y.Resolve(editor.Document.Find("nod")!)!.Keys[1];
             Assert.Equal(revision + 1, editor.Revision);

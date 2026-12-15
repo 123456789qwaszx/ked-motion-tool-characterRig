@@ -23,16 +23,12 @@ public static class KeyTimes
 
                 foreach (KeyAsset key in curve.Keys)
                 {
-                    if (!times.Any(t => Math.Abs(t - key.T) <= MotionRules.Tolerance))
-                    {
-                        times.Add(key.T);
-                    }
+                    times.Add(key.T);
                 }
             }
         }
 
-        times.Sort();
-        return times;
+        return Unique(times);
     }
 
     /// <summary>선택된 키들의 시각(허용 오차로 합침).</summary>
@@ -43,41 +39,57 @@ public static class KeyTimes
 
         foreach (KeyRef key in selection)
         {
-            if (key.Resolve(motion) is { } k && !times.Any(t => Math.Abs(t - k.T) <= MotionRules.Tolerance))
+            if (key.Resolve(motion) is { } k)
             {
                 times.Add(k.T);
             }
         }
 
+        return Unique(times);
+    }
+
+    public static List<float> ForCurves(MotionAsset motion, IEnumerable<CurveRef> curves)
+    {
+        var times = new List<float>();
+        foreach (var curve in curves)
+            if (curve.Resolve(motion) is { } component)
+                foreach (var key in component.Keys) times.Add(key.T);
+        return Unique(times);
+    }
+
+    // 정렬한 뒤 같은 시각은 가장 이른 키로 대표한다. 마지막으로 남긴 키와 비교해 연쇄 병합을 막는다.
+    private static List<float> Unique(List<float> times)
+    {
         times.Sort();
+        int used = 0;
+        for (int i = 0; i < times.Count; i++)
+            if (used == 0 || times[i] - times[used - 1] > MotionRules.Tolerance)
+                times[used++] = times[i];
+        times.RemoveRange(used, times.Count - used);
         return times;
     }
 
-    /// <summary>now보다 뒤의 첫 키 시각. 없으면 null.</summary>
     public static float? Next(IReadOnlyList<float> times, double now)
     {
-        foreach (float t in times)
-        {
-            if (t > now + MotionRules.Tolerance)
-            {
-                return t;
-            }
-        }
-
-        return null;
+        int index = Boundary(times, now + MotionRules.Tolerance, after: true);
+        return index < times.Count ? times[index] : null;
     }
 
-    /// <summary>now보다 앞의 마지막 키 시각. 없으면 null.</summary>
     public static float? Previous(IReadOnlyList<float> times, double now)
     {
-        for (int i = times.Count - 1; i >= 0; i--)
-        {
-            if (times[i] < now - MotionRules.Tolerance)
-            {
-                return times[i];
-            }
-        }
+        int index = Boundary(times, now - MotionRules.Tolerance, after: false);
+        return index > 0 ? times[index - 1] : null;
+    }
 
-        return null;
+    private static int Boundary(IReadOnlyList<float> times, double t, bool after)
+    {
+        int low = 0, high = times.Count;
+        while (low < high)
+        {
+            int mid = low + (high - low) / 2;
+            if (after ? times[mid] <= t : times[mid] < t) low = mid + 1;
+            else high = mid;
+        }
+        return low;
     }
 }

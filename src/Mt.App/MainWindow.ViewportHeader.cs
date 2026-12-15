@@ -88,6 +88,11 @@ public partial class MainWindow
         }
         var menu = Popup("보조",
             Option("이전 · 다음 키 잔상", () => _viewport.Onion, v => _viewport.Onion = v),
+            Option("잔상 · 선택한 축 기준", () => _viewport.Onion && _viewport.OnionSelectionOnly, v =>
+            {
+                _viewport.OnionSelectionOnly = v;
+                if (v) _viewport.Onion = true;
+            }),
             Option("이동 궤적", () => _viewport.Trail, v => _viewport.Trail = v),
             Option("시작 자세 겹쳐 보기", () => _viewport.CompareStart, v => _viewport.CompareStart = v),
             Option("격자", () => _viewport.ShowGrid, v => _viewport.ShowGrid = v),

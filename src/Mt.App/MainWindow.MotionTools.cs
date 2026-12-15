@@ -59,6 +59,8 @@ public partial class MainWindow
         }
 
         return Popup("모션 편집",
+            Run("선택 키 −1f    Shift+,", () => NudgeSelected(-1)),
+            Run("선택 키 +1f    Shift+.", () => NudgeSelected(1)),
             Run("선택 키 등간격", () => Transform(KeyOperation.EvenSpacing)),
             Run("선택 키 시간 반전", () => Transform(KeyOperation.Reverse)),
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = {

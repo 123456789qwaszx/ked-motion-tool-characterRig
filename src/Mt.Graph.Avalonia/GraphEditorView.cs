@@ -539,10 +539,23 @@ public sealed class GraphEditorView : Control
 
     private readonly PointerDrag _interaction;
 
+    public bool IsInteracting => _interaction.Active;
+
     public bool CancelInteraction() => _interaction.Cancel();
+
+    public event Action<TangentPreview?>? TangentPreviewChanged;
+    private TangentPreview? _tangentPreview;
+
+    private void ClearTangentPreview()
+    {
+        if (_tangentPreview is null) return;
+        _tangentPreview = null;
+        TangentPreviewChanged?.Invoke(null);
+    }
 
     private void ResetDrag()
     {
+        ClearTangentPreview();
         _dragMoved = false;
         _preview.Clear();
         _previewKeys.Clear();
@@ -1358,6 +1371,17 @@ public sealed class GraphEditorView : Control
     {
         get
         {
+            if (_dragMoved && _drag == Drag.Handles) return $"핸들 {_handleDrag.Count}개 · Free";
+            if (_dragMoved && _drag is Drag.InHandle or Drag.OutHandle &&
+                Motion is { } source && _handleKey.Resolve(source) is { } keyBefore &&
+                _previewKeys.TryGetValue(_handleKey, out var keyAfter))
+            {
+                bool inward = _drag == Drag.InHandle;
+                string mode = keyBefore.Tangent == TangentMode.Free ? "Free" : $"{keyBefore.Tangent} → Free";
+                string connection = keyBefore.Broken ? "분리" : "양쪽 연결";
+                float slope = inward ? keyAfter.InTangent : keyAfter.OutTangent;
+                return $"{(inward ? "IN" : "OUT")} {slope:0.###} · {connection} · {mode}";
+            }
             if (!_dragMoved || _drag is not (Drag.Keys or Drag.KeysAxis or Drag.Scale or Drag.RegionLeft
                 or Drag.RegionRight or Drag.RegionTop or Drag.RegionBottom) || _selection.Count == 0 || Motion is not { } motion)
                 return null;
@@ -1384,6 +1408,7 @@ public sealed class GraphEditorView : Control
 
     private void DrawHandles(DrawingContext context, List<KeyAsset> keys, int index, Point center, KeyRef keyRef)
     {
+        if (ChannelKinds.IsAlwaysStepped(keyRef.Curve.Kind)) return;
         KeyAsset key = keys[index];
         Pixel origin = ToPixel(center);
 
@@ -1581,7 +1606,7 @@ public sealed class GraphEditorView : Control
 
         foreach (KeyRef keyRef in _selection)
         {
-            if (_flags.IsLocked(keyRef.Curve) || keyRef.Curve.Resolve(motion) is not { } curve || keyRef.Index < 0 || keyRef.Index >= curve.Keys.Count)
+            if (ChannelKinds.IsAlwaysStepped(keyRef.Curve.Kind) || _flags.IsLocked(keyRef.Curve) || keyRef.Curve.Resolve(motion) is not { } curve || keyRef.Index < 0 || keyRef.Index >= curve.Keys.Count)
             {
                 continue;
             }
@@ -2082,6 +2107,11 @@ public sealed class GraphEditorView : Control
                 break;
         }
 
+        if (motion is not null && _drag is Drag.InHandle or Drag.OutHandle or Drag.Handles)
+        {
+            _tangentPreview ??= new TangentPreview(motion, _preview);
+            TangentPreviewChanged?.Invoke(_tangentPreview);
+        }
         InvalidateVisual();
         e.Handled = true;
     }
@@ -2240,7 +2270,8 @@ public sealed class GraphEditorView : Control
 
         foreach ((KeyRef key, bool inward) in _selectedHandles)
         {
-            if (key.Resolve(motion) is not { } k)
+            if (_flags.IsLocked(key.Curve) || ChannelKinds.IsAlwaysStepped(key.Curve.Kind) ||
+                key.Resolve(motion) is not { } k)
             {
                 continue;
             }
@@ -2269,6 +2300,7 @@ public sealed class GraphEditorView : Control
         Pixel origin = ToPixel(ScreenOf(keyRef.Curve, original.T, original.V));
         float slope = (float)HandleMath.SlopeFromHandle(origin, handleEnd, inward, CameraOf(keyRef.Curve));
 
+        preview.Tangent = TangentMode.Free;
         if (original.Broken)
         {
             if (inward)
@@ -2299,6 +2331,7 @@ public sealed class GraphEditorView : Control
 
         Drag drag = _drag;
         _drag = Drag.None;
+        ClearTangentPreview();
         MotionAsset? motion = Motion;
 
         try

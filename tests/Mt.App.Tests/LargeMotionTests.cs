@@ -107,6 +107,13 @@ public sealed class LargeMotionTests
         if (Environment.GetEnvironmentVariable("MT_LARGE_MOTION") is not { } output) return;
         var curves = graph.Curves.Select(c => c.Curve.Resolve(viewport.Motion!)!.Keys).ToList();
         var results = new List<string>();
+        var longMotion = new MotionAsset();
+        var longCurve = new ComponentCurve();
+        for (int i = 0; i < 12000; i++) longCurve.Keys.Add(TestDocuments.Key(i / 30f, 0));
+        longMotion.Channels.Add(new ChannelAsset { Y = longCurve });
+        Measure("key-times-12x1000", 1, () => KeyTimes.All(viewport.Motion!));
+        Measure("key-times-1x12000", 1, () => KeyTimes.All(longMotion));
+        Measure("key-times-reused", 100, () => editor.TimesFor(viewport.Motion!));
         Measure("sample-12x1000", 1, () =>
         {
             foreach (var keys in curves) CurveSampler.Sample(keys, 0, 34, 640);

@@ -214,6 +214,11 @@ public partial class MainWindow : Window
         BuildLeft();
         BuildRight();
         _graph.ComponentLabel = curve => _dope.Controllers?.EditLabel(curve) ?? $"{ChannelKindLabel.Of(curve.Kind)} {curve.Axis}";
+        _graph.TangentPreviewChanged += preview =>
+        {
+            _viewport.SetTangentPreview(preview);
+            RefreshChannelBox();
+        };
         _graph.Selection = _selection;
         _dope.Selection = _selection;
         _viewport.Selection = _selection;
@@ -733,6 +738,8 @@ public partial class MainWindow : Window
             SmallButton("─  Flat", (_, _) => _graph.SetTangentMode(TangentMode.Flat)),
             SmallButton("⌒  Plateau", (_, _) => _graph.SetTangentMode(TangentMode.Plateau)), StepButton(),
             SmallButton("끊기", (_, _) => _graph.SetBroken(true)), SmallButton("붙이기", (_, _) => _graph.SetBroken(false)));
+        _tangentMenu = tangents;
+        ToolTip.SetTip(tangents, "탄젠트 모드와 IN·OUT 연결 상태 · 클릭하면 변경합니다.");
         Add(tangents);
         _stackGraph.IsChecked = _settings.StackEmojiGraph;
         _stackGraph.IsCheckedChanged += (_, _) =>
@@ -930,6 +937,8 @@ public partial class MainWindow : Window
             if (shown.Count == 1) active.Add(shown[0].Curve);
         }
         _dope.ActiveCurves = active;
+        _viewport.GuideCurves = active;
+        _dope.ReferenceOnly = _graph.Curves.Where(s => !s.Visible && _graph.IsPinned(s.Curve)).Select(s => s.Curve).ToHashSet();
         _dope.InvalidateVisual();
 
         string? node = _graph.Selection.Count > 0
@@ -1358,6 +1367,8 @@ public partial class MainWindow : Window
         }
     }
 
+    private Button? _tangentMenu;
+
     private void RefreshKeyInspector()
     {
         _refreshDepth++;
@@ -1367,6 +1378,9 @@ public partial class MainWindow : Window
             MotionAsset? motion = _graph.Motion;
             int count = _graph.Selection.Count;
             KeyAsset? single = count == 1 && motion is not null ? _graph.Selection.First().Resolve(motion) : null;
+            if (_tangentMenu is not null)
+                _tangentMenu.Content = single is null ? "탄젠트 ▾"
+                    : $"{single.Tangent} · {(single.Broken ? "분리" : "연결")} ▾";
             _keyTime.IsEnabled = _keyValue.IsEnabled = count > 0;
             _keyTime.Text = single is null ? (count > 0 ? "+=0" : "") : EditorMarkers.Stamp(single.T, Display);
 

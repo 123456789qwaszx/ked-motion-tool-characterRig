@@ -67,6 +67,14 @@ public sealed class EmojiAsset
     [JsonIgnore]
     public bool Stays => Hold is not null;
 
+    /// <summary>미리보기 전용. 타임라인 외의 정보는 원본과 공유한다.</summary>
+    public EmojiAsset WithTimeline(MotionAsset timeline)
+    {
+        var copy = (EmojiAsset)MemberwiseClone();
+        copy.Timeline = timeline;
+        return copy;
+    }
+
     public EmojiRigAsset? FindRig(string? name)
         => name is null ? null : Rigs.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.Ordinal));
 

@@ -384,6 +384,8 @@ public sealed partial class ViewportView
             return (cache.Frame, cache.Definition, cache.Timeline, cache.Why);
         }
 
+        if (_previewCache?.Preview is { } preview && ReferenceEquals(preview.Source, emoji.Timeline))
+            emoji = emoji.WithTimeline(preview.Motion);
         EmojiDefinition? definition = EmojiPreview.Definition(emoji, frame, out string? why);
         EmojiClip? timeline = EmojiPreview.Timeline(emoji, frame);
         _emojiCache = (_editor.Revision, emoji.Name, frame, definition, timeline, why ?? (timeline is null ? frameWhy : null));

@@ -57,6 +57,7 @@ public sealed class TimeSliderView : Control
     private IReadOnlyList<SliderMark> _marks = Array.Empty<SliderMark>();
     private MotionEditor? _editor;
     private string? _motionName;
+    private List<float>? _selectedTimes;
     private KeySelection _selection = new();
 
     private enum Drag { None, Scrub, SelectRange, HoldScrub, MoveRange, ScaleStart, ScaleEnd }
@@ -156,6 +157,7 @@ public sealed class TimeSliderView : Control
 
             _selection.Changed -= OnSelectionChanged;
             _selection = value;
+            _selectedTimes = null;
             _selection.Changed += OnSelectionChanged;
             InvalidateVisual();
         }
@@ -171,6 +173,7 @@ public sealed class TimeSliderView : Control
             _editor.Changed -= OnEditorChanged;
         }
 
+        _selectedTimes = null;
         _editor = editor;
         _motionName = motionName;
 
@@ -185,13 +188,18 @@ public sealed class TimeSliderView : Control
 
     private void OnEditorChanged(object? sender, MotionChangedEventArgs e)
     {
+        _selectedTimes = null;
         CancelInteraction();
         InvalidateVisual();
     }
 
     private void OnViewportChanged(object? sender, EventArgs e) => InvalidateVisual();
 
-    private void OnSelectionChanged(object? sender, EventArgs e) => InvalidateVisual();
+    private void OnSelectionChanged(object? sender, EventArgs e)
+    {
+        _selectedTimes = null;
+        InvalidateVisual();
+    }
 
     // ── 좌표 ──────────────────────────────────────────────────────────
 
@@ -420,13 +428,15 @@ public sealed class TimeSliderView : Control
         // 키 틱 — 현재 프레임 상자 위에.
         if (Motion is { } motion && KeyTicks != KeyTickMode.None)
         {
-            List<float> selected = KeyTimes.OfSelection(motion, _selection);
-            List<float> times = KeyTicks == KeyTickMode.Selected ? selected : KeyTimes.All(motion);
+            var selected = _selectedTimes ??= KeyTimes.OfSelection(motion, _selection);
+            int index = 0;
+            var times = KeyTicks == KeyTickMode.Selected ? selected : _editor!.TimesFor(motion);
             bool previewing = _drag is Drag.MoveRange or Drag.ScaleStart or Drag.ScaleEnd;
 
             foreach (float t in times)
             {
-                bool isSelected = selected.Any(st => Math.Abs(st - t) <= MotionRules.Tolerance);
+                while (index < selected.Count && t - selected[index] > MotionRules.Tolerance) index++;
+                bool isSelected = index < selected.Count && Math.Abs(selected[index] - t) <= MotionRules.Tolerance;
                 bool inRange = SelectedRange is { } r && t >= r.Start - MotionRules.Tolerance && t <= r.End + MotionRules.Tolerance;
                 double tx = XAtTime(t);
 

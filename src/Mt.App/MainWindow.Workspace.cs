@@ -150,6 +150,12 @@ public partial class MainWindow
         }
     }
 
+    private void NudgeSelected(int direction)
+    {
+        if (_graph.IsInteracting || _dope.IsInteracting) return;
+        MoveKeyTime(direction < 0 ? "-=1f" : "+=1f");
+    }
+
     internal void MoveKeyTime(string text)
     {
         if (_refreshing || _graph.Motion is not { } m || _selection.Count == 0) return;

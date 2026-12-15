@@ -44,6 +44,13 @@ public partial class MainWindow
             _spaceHeld = e.Handled = true;
             return;
         }
+        if (shift && e.PhysicalKey is PhysicalKey.Comma or PhysicalKey.Period
+            && (InsideGraph(e.Source) || ReferenceEquals(e.Source, _dope)))
+        {
+            NudgeSelected(e.PhysicalKey == PhysicalKey.Comma ? -1 : 1);
+            e.Handled = true;
+            return;
+        }
         switch (e.PhysicalKey)
         {
             case PhysicalKey.Digit1 when none:

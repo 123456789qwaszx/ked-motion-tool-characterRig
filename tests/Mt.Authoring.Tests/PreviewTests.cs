@@ -349,6 +349,21 @@ public class WholeFramePlaybackTests
 public class KeyTimesTests
 {
     [Fact]
+    public void 근접한_시각은_앞에서부터_묶고_탐색은_현재_묶음을_건너뛴다()
+    {
+        float step = MotionRules.Tolerance * .75f;
+        var motion = new MotionAsset();
+        foreach (float time in new[] { step, 2 * step, 0f })
+            motion.Channels.Add(new ChannelAsset { Y = new ComponentCurve { Keys = [new KeyAsset { T = time }] } });
+        var times = KeyTimes.All(motion);
+        Assert.Equal(new[] { 0f, 2 * step }, times);
+        Assert.Equal(2 * step, KeyTimes.Next(times, 0));
+        Assert.Equal(0f, KeyTimes.Previous(times, 2 * step));
+        Assert.Null(KeyTimes.Next(times, step));
+        Assert.Null(KeyTimes.Previous(times, step));
+    }
+
+    [Fact]
     public void 모든_키_시각은_합쳐_오름차순이고_다음_이전을_찾는다()
     {
         MotionAsset bow = Fixtures.NodBowDocument().Find("bow")!;

@@ -346,7 +346,7 @@ public sealed partial class ViewportView : Control
 
         if (ShownClip is not null && ContextEntry is { } entry && _editor.Document.Find(entry.Block.Motion) is { } blockMotion)
         {
-            List<float> keys = KeyTimes.All(blockMotion);
+            var keys = _editor.TimesFor(blockMotion);
 
             for (int cycle = 0; cycle < entry.Block.Cycles; cycle++)
             {
@@ -808,7 +808,7 @@ public sealed partial class ViewportView : Control
             return false;
         }
 
-        float? next = KeyTimes.Next(KeyTimes.All(motion), EditTime);
+        float? next = KeyTimes.Next(_editor!.TimesFor(motion), EditTime);
 
         if (next is null)
         {
@@ -828,7 +828,7 @@ public sealed partial class ViewportView : Control
             return false;
         }
 
-        float? previous = KeyTimes.Previous(KeyTimes.All(motion), EditTime);
+        float? previous = KeyTimes.Previous(_editor!.TimesFor(motion), EditTime);
 
         if (previous is null)
         {
@@ -1215,6 +1215,14 @@ public sealed partial class ViewportView : Control
 
     // ── 포즈 조회 (테스트·인스펙터) ───────────────────────────────────
 
+    internal void SetTangentPreview(TangentPreview? preview)
+    {
+        _previewCache?.SetPreview(preview);
+        _emojiCache = null;
+        _trailMotion = null;
+        InvalidateVisual();
+    }
+
     public RectNodeTree? PoseAt(double seconds)
     {
         MotionAsset? motion = Motion;
@@ -1314,11 +1322,12 @@ public sealed partial class ViewportView : Control
 
         // 오브젝트는 무대 밖도 그대로 그리고, 카메라에 안 잡히는 바깥을 회색으로 덮어 가른다. 축·손잡이는 그 위에.
         RectNodeTree pose = CurrentPose() ?? _template;
-        if (!CleanPreview) DrawGuides(context);
+        var guides = CleanPreview ? default : DrawGuides(context);
         DrawObjects(context, pose);
         DrawOutside(context, stage);
         context.DrawRectangle(StagePen, stage);
         if (CleanPreview) return;
+        DrawGuideLabels(context, guides);
 
         if (ShownClip is { } shown)
         {
@@ -1424,7 +1433,7 @@ public sealed partial class ViewportView : Control
         }
     }
 
-    private void DrawObject(DrawingContext context, RectNodeTree pose, SceneObject o, bool selected)
+    private void DrawObject(DrawingContext context, RectNodeTree pose, SceneObject o, bool selected, IBrush? tint = null)
     {
         // 이모지를 보는 중의 인물 — 감췄으면 그리지 않는다.
         bool emojiHost = _emojiHostId == o.Id;
@@ -1479,7 +1488,7 @@ public sealed partial class ViewportView : Control
         if (portrait is null)
         {
             var outline = new PolylineGeometry(new[] { topLeft, topRight, bottomRight, bottomLeft, topLeft }, true);
-            context.DrawGeometry(null, PlaceholderPen, outline);
+            if (tint is null) context.DrawGeometry(null, PlaceholderPen, outline);
 
             // 초상이 없다 — 빈 사각형만으로는 무엇이 캐릭터인지 모른다. 그 자리에 사람의 꼴(머리 · 몸)을 그려 둔다.
             // 사각형의 (u, v)로 그리므로 모션(이동 · 회전 · 크기)을 그대로 따라간다.
@@ -1496,8 +1505,8 @@ public sealed partial class ViewportView : Control
             }
 
             Point[] body = { At(0.42, 0.3), At(0.58, 0.3), At(0.86, 0.44), At(0.9, 1), At(0.1, 1), At(0.14, 0.44) };
-            context.DrawGeometry(PlaceholderFill, null, new PolylineGeometry(head.Append(head[0]), true));
-            context.DrawGeometry(PlaceholderFill, null, new PolylineGeometry(body.Append(body[0]), true));
+            context.DrawGeometry(tint ?? PlaceholderFill, null, new PolylineGeometry(head.Append(head[0]), true));
+            context.DrawGeometry(tint ?? PlaceholderFill, null, new PolylineGeometry(body.Append(body[0]), true));
         }
         else
         {
@@ -1511,7 +1520,13 @@ public sealed partial class ViewportView : Control
 
             using (context.PushTransform(matrix))
             {
-                context.DrawImage(portrait, new Rect(0, 0, w, h));
+                var bounds = new Rect(0, 0, w, h);
+                if (tint is null) context.DrawImage(portrait, bounds);
+                else
+                {
+                    using (context.PushOpacityMask(new ImageBrush(portrait) { Stretch = Stretch.Fill }, bounds))
+                        context.FillRectangle(tint, bounds);
+                }
             }
         }
 
@@ -1520,7 +1535,7 @@ public sealed partial class ViewportView : Control
             context.DrawGeometry(null, SelectedObjectPen, new PolylineGeometry(new[] { topLeft, topRight, bottomRight, bottomLeft, topLeft }, true));
         }
 
-        if (!ContextInHeader) DrawLabel(context, o.Id, new Point(Math.Min(topLeft.X, bottomLeft.X) + 4, Math.Min(topLeft.Y, topRight.Y) + 4));
+        if (tint is null && !ContextInHeader) DrawLabel(context, o.Id, new Point(Math.Min(topLeft.X, bottomLeft.X) + 4, Math.Min(topLeft.Y, topRight.Y) + 4));
     }
 
     private void DrawAxes(DrawingContext context, RectNodeTree pose)
